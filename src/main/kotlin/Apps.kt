@@ -25,12 +25,16 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
     /** Every app with a TV home-screen entry, except this launcher. */
     fun allApps(withImages: Boolean = true): List<AppEntry> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-        return pm.queryIntentActivities(intent, 0)
+        val found = pm.queryIntentActivities(intent, 0)
             .filter { it.activityInfo.packageName != context.packageName }
             .distinctBy { it.activityInfo.packageName }
+        val standIn = SmartTube.standIn(found.map { it.activityInfo.packageName })
+        return found
             .map { info ->
                 val activity = info.activityInfo
-                val banner = if (withImages) activity.loadBanner(pm) ?: activity.applicationInfo.loadBanner(pm) else null
+                // SmartTube in YouTube's place gets YouTube's banner with "smart" under it.
+                val custom = if (withImages && activity.packageName == standIn) SmartTube.banner(context) else null
+                val banner = if (withImages) custom ?: activity.loadBanner(pm) ?: activity.applicationInfo.loadBanner(pm) else null
                 val icon = if (withImages) info.loadIcon(pm) else null
                 AppEntry(
                     packageName = activity.packageName,
@@ -40,7 +44,7 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
                     icon = icon,
                     // Only for apps you installed: the TV's own apps (Sony's Help: a ? and "Help" on grey) are
                     // drawn the way they were designed.
-                    tile = banner?.takeUnless { isSystemApp(activity.applicationInfo) }
+                    tile = banner?.takeUnless { custom != null || isSystemApp(activity.applicationInfo) }
                         ?.let { TileBackground.forApp(it, icon) },
                 )
             }
@@ -49,7 +53,9 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
 
     /**
      * The home row: the user's order once they've edited it, otherwise the default media
-     * apps. Newly installed apps that aren't utilities are added at the end.
+     * apps. Newly installed apps that aren't utilities are added at the end. With SmartTube and
+     * YouTube both installed, SmartTube is shown in YouTube's place (the saved order keeps YouTube,
+     * so YouTube comes back there if SmartTube goes).
      */
     fun homeRow(all: List<AppEntry> = allApps()): List<AppEntry> {
         val byPackage = all.associateBy { it.packageName }
@@ -64,22 +70,34 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
             saved + newcomers
         }
         prefs.knownPackages = installed.toSet()
-        return order.distinct().mapNotNull { byPackage[it] }
+        val standIn = SmartTube.standIn(installed)
+        val shown = if (standIn != null && SmartTube.YOUTUBE in order) {
+            order.filter { it != standIn }.map { if (it == SmartTube.YOUTUBE) standIn else it }
+        } else {
+            order
+        }
+        return shown.distinct().mapNotNull { byPackage[it] }
     }
 
     fun rowPackages(): List<String> = homeRow(allApps(withImages = false)).map { it.packageName }
 
     /** Saves the home row in this order (after the user moved an app). */
     fun setRow(packages: List<String>) {
-        prefs.rowOrder = packages
+        prefs.rowOrder = toSaved(packages)
     }
 
     fun remove(packageName: String) {
-        prefs.rowOrder = rowPackages() - packageName
+        prefs.rowOrder = toSaved(rowPackages() - packageName)
     }
 
     fun add(packageName: String) {
-        prefs.rowOrder = rowPackages() - packageName + packageName
+        prefs.rowOrder = toSaved(rowPackages() - packageName + packageName)
+    }
+
+    /** The row as shown, as it's saved: SmartTube standing in for YouTube is saved as YouTube. */
+    private fun toSaved(shown: List<String>): List<String> {
+        val standIn = SmartTube.standIn(allApps(withImages = false).map { it.packageName }) ?: return shown
+        return shown.map { if (it == standIn) SmartTube.YOUTUBE else it }.distinct()
     }
 
     fun launch(activity: Activity, app: AppEntry) {

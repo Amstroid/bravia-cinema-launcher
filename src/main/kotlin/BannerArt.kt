@@ -63,6 +63,8 @@ object BannerArt {
     /** The banner at the highest density the app ships, so it stays sharp when drawn large. */
     private fun loadBanner(context: Context, component: ComponentName): Drawable? {
         val pm = context.packageManager
+        // SmartTube standing in for YouTube: the same YouTube-with-"smart" banner as its tile.
+        if (component.packageName in SmartTube.PACKAGES) SmartTube.banner(context, 1280)?.let { return it.mutate() }
         val activity = pm.getActivityInfo(component, 0)
         val res = if (activity.banner != 0) activity.banner else activity.applicationInfo.banner
         if (res == 0) return null

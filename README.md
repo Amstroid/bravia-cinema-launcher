@@ -9,6 +9,8 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
   VRT MAX, Play, YouTube Music) show their own banner, large and dimmed, on a wall of its background colour.
   An app you installed whose tile banner is only a logo on a see-through or plain grey background (SmartTube's is) gets a plain
   white tile instead (black behind a light logo), with its icon if the banner was grey, so it matches the others.
+  With SmartTube and YouTube both installed, SmartTube takes YouTube's place in the home row, on a tile made from
+  YouTube's own banner with a small "smart" under the logo. Without SmartTube, YouTube is back in its place.
 - **Inputs, All apps and Settings** in the top bar, so nothing from the old home screen is out of reach
 
 ## Using it
@@ -42,7 +44,7 @@ Download the newest `cinema-launcher-<version>.apk` from the [Releases page](htt
 "Build" seven times) and USB or network debugging in Developer options, connect with `adb connect <TV-IP>:5555`, then:
 
 ```powershell
-adb install -r cinema-launcher-1.12.apk
+adb install -r cinema-launcher-1.13.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link and app order stay.
@@ -182,6 +184,7 @@ app in place: uninstall it first.
 | `src/main/kotlin/PlexLinkActivity.kt` | The "enter this code at plex.tv/link" screen |
 | `src/main/kotlin/AllAppsActivity.kt` | The All apps grid |
 | `src/main/kotlin/ButtonService.kt` | Assigned remote buttons → their app, and Home → Cinema when it isn't the home app (accessibility key filter) |
+| `src/main/kotlin/SmartTube.kt` | SmartTube in YouTube's place: which packages, and its YouTube-with-"smart" tile |
 | `src/main/kotlin/RemoteButtons.kt` | Which buttons can be assigned, the defaults (Google Play → Plex, Guide → TV guide), and button names |
 | `src/main/kotlin/GuideActivity.kt` | The TV guide screen: the programme in focus on top, the grid below |
 | `src/main/kotlin/GuideView.kt` | The guide grid: channels, programmes on a time axis, the now line, D-pad navigation |
