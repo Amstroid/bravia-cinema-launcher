@@ -185,9 +185,10 @@ class HomeActivity : Activity() {
         // Left/Right stop at the ends of both rows: see focusOut* in activity_home.xml.
 
         val inputs = findViewById<ImageButton>(R.id.btnInputs)
+        val guide = findViewById<ImageButton>(R.id.btnGuide)
         val allApps = findViewById<ImageButton>(R.id.btnAllApps)
         val settings = findViewById<ImageButton>(R.id.btnSettings)
-        listOf(inputs, allApps, settings).forEach { button ->
+        listOf(inputs, guide, allApps, settings).forEach { button ->
             button.setOnFocusChangeListener { v, hasFocus -> animateFocus(v, hasFocus, 1.1f) }
             button.nextFocusDownId = R.id.cwRow
         }
@@ -195,6 +196,7 @@ class HomeActivity : Activity() {
         inputs.nextFocusLeftId = inputs.id
         settings.nextFocusRightId = settings.id
         inputs.setOnClickListener { openInputs() }
+        guide.setOnClickListener { openGuide() }
         allApps.setOnClickListener { startActivity(Intent(this, AllAppsActivity::class.java)) }
         settings.setOnClickListener { startSafely(Intent(Settings.ACTION_SETTINGS)) }
 
@@ -742,6 +744,8 @@ class HomeActivity : Activity() {
         startSafely(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
+
     private fun startSafely(intent: Intent) {
         try {
             startActivity(intent)
@@ -924,7 +928,13 @@ class HomeActivity : Activity() {
         }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val pkg = moving ?: return super.dispatchKeyEvent(event)
+        val pkg = moving ?: return if (event.keyCode == KeyEvent.KEYCODE_GUIDE) {
+            // The remote's Guide button, if the TV passes it on: Cinema's own guide.
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) openGuide()
+            true
+        } else {
+            super.dispatchKeyEvent(event)
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {

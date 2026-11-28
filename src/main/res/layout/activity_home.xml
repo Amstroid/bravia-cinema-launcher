@@ -72,6 +72,12 @@
             android:src="@drawable/ic_inputs" />
 
         <ImageButton
+            android:id="@+id/btnGuide"
+            style="@style/TopButton"
+            android:contentDescription="@string/guide"
+            android:src="@drawable/ic_guide" />
+
+        <ImageButton
             android:id="@+id/btnAllApps"
             style="@style/TopButton"
             android:contentDescription="@string/all_apps"
