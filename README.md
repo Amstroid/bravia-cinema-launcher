@@ -11,7 +11,8 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
   white tile instead (black behind a light logo), with its icon if the banner was grey, so it matches the others.
   With SmartTube and YouTube both installed, SmartTube takes YouTube's place in the home row, on a tile made from
   YouTube's own banner with a small "smart" under the logo. Without SmartTube, YouTube is back in its place.
-- **Inputs, All apps and Settings** in the top bar, so nothing from the old home screen is out of reach
+  YouTube itself can be put on the row next to it (the pencil, or hold OK on it in All apps).
+- **Inputs, All apps, Edit the home row and Settings** in the top bar, so nothing from the old home screen is out of reach
 
 ## Using it
 
@@ -27,6 +28,7 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
 | Guide button on the remote | Opens the guide anywhere, and closes it again (once switched on, see below) |
 | Program +/− on the remote | While watching a channel opened from the guide: the next or previous channel |
 | All apps (top right) | Every app; hold OK on one to add it to the row or remove it |
+| Pencil (top right) | Edit the home row: every installed app, those on the row first with an orange tick, the others dimmed. OK on an app puts it on the row (at the end) or takes it off; Back when done |
 | Home or Back | Back to the start of Continue watching |
 | Google Play button on the remote | Opens Plex, until you assign it to another app (once switched on, see below) |
 | A button you assigned | Opens its app |
@@ -44,7 +46,7 @@ Download the newest `cinema-launcher-<version>.apk` from the [Releases page](htt
 "Build" seven times) and USB or network debugging in Developer options, connect with `adb connect <TV-IP>:5555`, then:
 
 ```powershell
-adb install -r cinema-launcher-1.13.apk
+adb install -r cinema-launcher-1.14.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link and app order stay.
@@ -182,7 +184,7 @@ app in place: uninstall it first.
 | `src/main/kotlin/Apps.kt` | Which apps are in the row and in what order; launching apps |
 | `src/main/kotlin/Rows.kt` | The tiles of both rows and the focus zoom |
 | `src/main/kotlin/PlexLinkActivity.kt` | The "enter this code at plex.tv/link" screen |
-| `src/main/kotlin/AllAppsActivity.kt` | The All apps grid |
+| `src/main/kotlin/AllAppsActivity.kt` | The All apps grid, and editing the home row (the pencil) |
 | `src/main/kotlin/ButtonService.kt` | Assigned remote buttons → their app, and Home → Cinema when it isn't the home app (accessibility key filter) |
 | `src/main/kotlin/SmartTube.kt` | SmartTube in YouTube's place: which packages, and its YouTube-with-"smart" tile |
 | `src/main/kotlin/RemoteButtons.kt` | Which buttons can be assigned, the defaults (Google Play → Plex, Guide → TV guide), and button names |

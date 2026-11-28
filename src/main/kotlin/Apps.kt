@@ -55,7 +55,8 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
      * The home row: the user's order once they've edited it, otherwise the default media
      * apps. Newly installed apps that aren't utilities are added at the end. With SmartTube and
      * YouTube both installed, SmartTube is shown in YouTube's place (the saved order keeps YouTube,
-     * so YouTube comes back there if SmartTube goes).
+     * so YouTube comes back there if SmartTube goes). YouTube itself can be on the row next to it:
+     * saved as [SmartTube.YOUTUBE_ITSELF], it folds into the one YouTube tile once SmartTube is gone.
      */
     fun homeRow(all: List<AppEntry> = allApps()): List<AppEntry> {
         val byPackage = all.associateBy { it.packageName }
@@ -75,7 +76,7 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
             order.filter { it != standIn }.map { if (it == SmartTube.YOUTUBE) standIn else it }
         } else {
             order
-        }
+        }.map { if (it == SmartTube.YOUTUBE_ITSELF) SmartTube.YOUTUBE else it }
         return shown.distinct().mapNotNull { byPackage[it] }
     }
 
@@ -94,10 +95,19 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
         prefs.rowOrder = toSaved(rowPackages() - packageName + packageName)
     }
 
-    /** The row as shown, as it's saved: SmartTube standing in for YouTube is saved as YouTube. */
+    /**
+     * The row as shown, as it's saved: SmartTube standing in for YouTube is saved as YouTube, and
+     * YouTube itself next to it as [SmartTube.YOUTUBE_ITSELF].
+     */
     private fun toSaved(shown: List<String>): List<String> {
         val standIn = SmartTube.standIn(allApps(withImages = false).map { it.packageName }) ?: return shown
-        return shown.map { if (it == standIn) SmartTube.YOUTUBE else it }.distinct()
+        return shown.map {
+            when (it) {
+                standIn -> SmartTube.YOUTUBE
+                SmartTube.YOUTUBE -> SmartTube.YOUTUBE_ITSELF
+                else -> it
+            }
+        }.distinct()
     }
 
     fun launch(activity: Activity, app: AppEntry) {

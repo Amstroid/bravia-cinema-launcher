@@ -59,6 +59,10 @@
     <string name="try_again">Try again</string>
     <string name="cancel">Cancel</string>
 
+    <string name="edit_row">Edit the home row</string>
+    <string name="edit_row_hint">OK on an app shows it on the home row or takes it off · Back when you’re done</string>
+    <string name="edit_row_on">%1$s, on the home row</string>
+    <string name="edit_row_off">%1$s, not on the home row</string>
     <string name="all_apps_hint">Hold OK on an app to add it to the home row or remove it</string>
 
     <string name="button_service_label">Cinema: remote buttons</string>

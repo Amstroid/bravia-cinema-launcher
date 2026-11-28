@@ -18,11 +18,18 @@ import kotlin.math.roundToInt
  * SmartTube (a YouTube app without ads) stands in for YouTube when both are installed: it takes
  * YouTube's place in the home row ([AppRepo.homeRow]), and its tile is YouTube's own banner with a
  * small "smart" under the logo, drawn here from the YouTube app on the TV (nothing of YouTube's is
- * shipped with Cinema). Without YouTube, SmartTube is an app like any other.
+ * shipped with Cinema). YouTube itself can still be put on the row next to it. Without YouTube,
+ * SmartTube is an app like any other.
  */
 object SmartTube {
     private const val TAG = "Cinema"
     const val YOUTUBE = "com.google.android.youtube.tv"
+
+    /**
+     * In the saved row order: YouTube itself, on the row next to SmartTube in its place ([YOUTUBE]
+     * there means YouTube's place, which SmartTube fills).
+     */
+    const val YOUTUBE_ITSELF = "youtube:itself"
 
     /** SmartTube's stable and beta builds, under its current and earlier package names. */
     val PACKAGES = listOf(

@@ -175,6 +175,16 @@ class AppsAdapter(
             }
         }
 
+    /**
+     * While editing the home row: the apps on it get a tick, the others are dimmed. Null (the
+     * home screen, All apps): neither.
+     */
+    var onRow: Set<String>? = null
+        set(value) {
+            field = value
+            notifyItemRangeChanged(0, items.size)
+        }
+
     /** Moves one tile in place, so the tile (and its focus) travels with it. */
     fun moveItem(from: Int, to: Int) {
         items = items.toMutableList().apply { add(to, removeAt(from)) }
@@ -186,6 +196,7 @@ class AppsAdapter(
         val fallback: LinearLayout = view.findViewById(R.id.appFallback)
         val icon: ImageView = view.findViewById(R.id.appIcon)
         val name: TextView = view.findViewById(R.id.appName)
+        val check: ImageView = view.findViewById(R.id.appCheck)
     }
 
     override fun getItemCount() = apps.size
@@ -206,7 +217,17 @@ class AppsAdapter(
         val app = apps[position]
         val isLifted = app.packageName == lifted
         val scale = if (isLifted) LIFTED_SCALE else focusScale
-        holder.itemView.contentDescription = app.label
+        val marked = onRow?.let { app.packageName in it }
+        val context = holder.itemView.context
+        holder.itemView.contentDescription = when (marked) {
+            null -> app.label
+            true -> context.getString(R.string.edit_row_on, app.label)
+            false -> context.getString(R.string.edit_row_off, app.label)
+        }
+        holder.check.visibility = if (marked == true) View.VISIBLE else View.GONE
+        val alpha = if (marked == false) OFF_ROW_ALPHA else 1f
+        holder.banner.alpha = alpha
+        holder.fallback.alpha = alpha
         holder.itemView.foreground = holder.itemView.context.getDrawable(if (isLifted) R.drawable.move_ring else R.drawable.focus_ring)
         holder.itemView.setOnFocusChangeListener { v, hasFocus ->
             animateFocus(v, hasFocus, scale)
@@ -240,5 +261,6 @@ class AppsAdapter(
     private companion object {
         const val LIFTED_SCALE = 1.2f
         const val ICON_PADDING_DP = 4 // around an app icon drawn in place of its banner
+        const val OFF_ROW_ALPHA = 0.35f // editing the home row: an app that isn't on it
     }
 }
