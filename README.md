@@ -42,7 +42,7 @@ Download the newest `cinema-launcher-<version>.apk` from the [Releases page](htt
 "Build" seven times) and USB or network debugging in Developer options, connect with `adb connect <TV-IP>:5555`, then:
 
 ```powershell
-adb install -r cinema-launcher-1.11.apk
+adb install -r cinema-launcher-1.12.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link and app order stay.
