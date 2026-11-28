@@ -14,8 +14,11 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
-/** One programme in the guide: times in epoch milliseconds. */
-data class Programme(val start: Long, val end: Long, val title: String)
+/**
+ * One programme in the guide: times in epoch milliseconds. For a match, [title] is the teams and
+ * [subtitle] the competition; otherwise [subtitle] is the episode's name, if known.
+ */
+data class Programme(val start: Long, val end: Long, val title: String, val subtitle: String? = null)
 
 /**
  * Reads Telenet's online TV guide (the one behind telenet.tv's TV gids), which needs no account.
@@ -76,7 +79,11 @@ object TvGuide {
         }
     }
 
-    /** {"entries": [{"channelId": "vtmhd", "events": [{"startTime": s, "endTime": s, "title": ""}]}]} */
+    /**
+     * {"entries": [{"channelId": "vtmhd", "events": [{"startTime": s, "endTime": s, "title": "",
+     * "seriesName": "", "isSportsTeamEvent": true}]}]}; seriesName is the teams for a match, else the
+     * episode name.
+     */
     private fun parse(json: JsonReader, wanted: Set<String>): Map<String, List<Programme>> {
         val result = HashMap<String, List<Programme>>()
         json.beginObject()
@@ -114,17 +121,23 @@ object TvGuide {
             var start = 0L
             var end = 0L
             var title = ""
+            var series: String? = null
+            var match = false
             json.beginObject()
             while (json.hasNext()) {
                 when (json.nextName()) {
                     "startTime" -> start = json.nextLong() * 1000
                     "endTime" -> end = json.nextLong() * 1000
                     "title" -> title = json.nextString()
+                    "seriesName" -> series = json.nextString().takeIf { it.isNotBlank() }
+                    "isSportsTeamEvent" -> match = json.nextBoolean()
                     else -> json.skipValue()
                 }
             }
             json.endObject()
-            if (end > start) list += Programme(start, end, title)
+            if (end > start) {
+                list += if (match && series != null) Programme(start, end, series, title) else Programme(start, end, title, series)
+            }
         }
         json.endArray()
         return list

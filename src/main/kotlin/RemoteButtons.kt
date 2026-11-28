@@ -11,8 +11,14 @@ object RemoteButtons {
     /** The Google Play button on this BRAVIA's remote; Sony's software makes it open Google TV. */
     const val GOOGLE_PLAY_KEY = KeyEvent.KEYCODE_BUTTON_8
 
-    /** Until the user assigns or removes a button: the Google Play button opens Plex. */
-    val DEFAULT = mapOf(GOOGLE_PLAY_KEY to PlexClient.PLEX_PACKAGE)
+    /** The remote's Guide button. */
+    const val GUIDE_KEY = KeyEvent.KEYCODE_GUIDE
+
+    /** What a button opens when it's assigned to Cinema's TV guide, instead of an app's package. */
+    const val GUIDE = "cinema:guide"
+
+    /** Until the user assigns or removes a button: Google Play opens Plex, Guide opens Cinema's guide. */
+    val DEFAULT = mapOf(GOOGLE_PLAY_KEY to PlexClient.PLEX_PACKAGE, GUIDE_KEY to GUIDE)
 
     /** Buttons that keep their own job, so the remote stays usable: they can't be assigned. */
     val RESERVED = setOf(

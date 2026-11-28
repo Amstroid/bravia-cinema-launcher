@@ -17,7 +17,8 @@ import android.view.accessibility.AccessibilityEvent
 /**
  * Remote buttons, while this service is switched on:
  *
- * - **Assigned buttons → their app** ([RemoteButtons], set up in Cinema by holding OK on an app).
+ * - **Assigned buttons → their app** ([RemoteButtons], set up in Cinema by holding OK on an app), or
+ *   to Cinema's TV guide (the Guide button by default; hold OK on the top bar's guide button for others).
  *   Until changed, the Google Play button opens Plex: on this BRAVIA it sends KEYCODE_BUTTON_8 (195),
  *   which Sony's vendor service turns into "open Google TV". Key filtering in an accessibility
  *   service runs before that handler, so taking the key here keeps Google TV closed. While Cinema
@@ -105,7 +106,10 @@ class ButtonService : AccessibilityService() {
             val app = prefs.buttonApps[button].takeIf { button != 0 }
             val intent = app?.let(::launchIntent)
             if (intent != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                try {
+                // The guide's button while the guide is on screen closes it.
+                if (app == RemoteButtons.GUIDE && GuideActivity.closeIfShown()) {
+                    Log.i(TAG, "button $button: closed the guide")
+                } else try {
                     startActivity(intent)
                     Log.i(TAG, "button $button: opened $app")
                 } catch (e: Exception) {
@@ -164,8 +168,12 @@ class ButtonService : AccessibilityService() {
     }
 
     private fun launchIntent(app: String): Intent? =
-        (packageManager.getLeanbackLaunchIntentForPackage(app) ?: packageManager.getLaunchIntentForPackage(app))
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if (app == RemoteButtons.GUIDE) {
+            Intent(this, GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            (packageManager.getLeanbackLaunchIntentForPackage(app) ?: packageManager.getLaunchIntentForPackage(app))
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
 
     override fun onServiceConnected() {
         homePackages = otherHomePackages()

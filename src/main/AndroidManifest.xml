@@ -32,8 +32,9 @@
             <category android:name="android.intent.category.HOME" />
         </intent>
         <provider android:authorities="android.media.tv" />
-        <!-- The broadcaster apps the TV guide opens livestreams in (VRT MAX, VTM GO, Play). -->
+        <!-- The broadcaster apps the TV guide opens livestreams in (VRT MAX, VTM GO, Play, DAZN). -->
         <package android:name="be.vrt.vrtnu" />
+        <package android:name="com.dazn" />
         <package android:name="be.vmma.vtm.zenderapp" />
         <package android:name="be.goplay.app" />
     </queries>

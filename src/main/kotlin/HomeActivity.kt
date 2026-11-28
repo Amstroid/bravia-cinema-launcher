@@ -197,6 +197,10 @@ class HomeActivity : Activity() {
         settings.nextFocusRightId = settings.id
         inputs.setOnClickListener { openInputs() }
         guide.setOnClickListener { openGuide() }
+        guide.setOnLongClickListener {
+            editButtons(RemoteButtons.GUIDE, getString(R.string.guide))
+            true
+        }
         allApps.setOnClickListener { startActivity(Intent(this, AllAppsActivity::class.java)) }
         settings.setOnClickListener { startSafely(Intent(Settings.ACTION_SETTINGS)) }
 
@@ -771,19 +775,13 @@ class HomeActivity : Activity() {
             )
             else -> emptyList() // the only row: switch from the other app
         }
-        // Remote buttons that open this app: assign one, or take one back.
-        val buttonChoices: List<Pair<String, () -> Unit>> =
-            listOf(getString(R.string.assign_button) to { askForButton(app) }) +
-                prefs.buttonApps.filterValues { it == pkg }.keys.sorted().map { key ->
-                    getString(R.string.remove_button, RemoteButtons.name(this, key)) to { removeButton(key, app) }
-                }
         val choices: List<Pair<String, () -> Unit>> = rowChoices + listOf(
             getString(R.string.move) to { startMove(app) },
             getString(R.string.remove_from_row) to {
                 apps.remove(pkg)
                 loadApps()
             },
-        ) + buttonChoices
+        ) + buttonChoices(pkg, app.label)
         AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
             .setTitle(app.label)
             .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
@@ -809,8 +807,24 @@ class HomeActivity : Activity() {
 
     // ---- remote buttons ----
 
-    /** Waits for the remote button that should open [app]; Cancel or Back stops waiting. */
-    private fun askForButton(app: AppEntry) {
+    /** Menu items for the buttons that open [target] (a package, or the guide): assign one, or take one back. */
+    private fun buttonChoices(target: String, label: String): List<Pair<String, () -> Unit>> =
+        listOf(getString(R.string.assign_button) to { askForButton(target, label) }) +
+            prefs.buttonApps.filterValues { it == target }.keys.sorted().map { key ->
+                getString(R.string.remove_button, RemoteButtons.name(this, key)) to { removeButton(key, label) }
+            }
+
+    /** Hold OK on the top bar's guide button: the remote buttons that open the guide. */
+    private fun editButtons(target: String, label: String) {
+        val choices = buttonChoices(target, label)
+        AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
+            .setTitle(label)
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
+            .show()
+    }
+
+    /** Waits for the remote button that should open [target] ([label]); Cancel or Back stops waiting. */
+    private fun askForButton(target: String, label: String) {
         if (!PlexWatch.connected) {
             // Only Cinema's accessibility service sees buttons before the TV's own software does.
             AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
@@ -821,7 +835,7 @@ class HomeActivity : Activity() {
             return
         }
         val prompt = AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
-            .setTitle(getString(R.string.assign_title, app.label))
+            .setTitle(getString(R.string.assign_title, label))
             .setMessage(R.string.assign_message)
             .setNegativeButton(R.string.cancel, null)
             .create()
@@ -831,31 +845,31 @@ class HomeActivity : Activity() {
         }
         RemoteButtons.learner = { key ->
             prompt.dismiss()
-            assignButton(key, app)
+            assignButton(key, target, label)
         }
         buttonPrompt = prompt
         prompt.show()
     }
 
-    private fun assignButton(key: Int, app: AppEntry) {
+    private fun assignButton(key: Int, target: String, label: String) {
         val buttons = prefs.buttonApps
         val before = buttons[key]
-        prefs.buttonApps = buttons + (key to app.packageName)
+        prefs.buttonApps = buttons + (key to target)
         val name = RemoteButtons.name(this, key)
-        val message = if (before != null && before != app.packageName) {
-            getString(R.string.button_moved, name, app.label, labelOf(before))
+        val message = if (before != null && before != target) {
+            getString(R.string.button_moved, name, label, labelOf(before))
         } else {
-            getString(R.string.button_assigned, name, app.label)
+            getString(R.string.button_assigned, name, label)
         }
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun removeButton(key: Int, app: AppEntry) {
+    private fun removeButton(key: Int, label: String) {
         prefs.buttonApps = prefs.buttonApps - key
-        Toast.makeText(this, getString(R.string.button_removed, RemoteButtons.name(this, key), app.label), Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.button_removed, RemoteButtons.name(this, key), label), Toast.LENGTH_SHORT).show()
     }
 
-    private fun labelOf(pkg: String): String = try {
+    private fun labelOf(pkg: String): String = if (pkg == RemoteButtons.GUIDE) getString(R.string.guide) else try {
         packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString()
     } catch (e: PackageManager.NameNotFoundException) {
         pkg

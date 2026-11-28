@@ -26,6 +26,7 @@ class GuideActivity : Activity() {
     private lateinit var whenText: TextView
     private lateinit var hintText: TextView
     private var loaded = false
+    private lateinit var channels: List<GuideChannel>
 
     private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val day = SimpleDateFormat("EEE HH:mm", Locale.getDefault())
@@ -48,13 +49,15 @@ class GuideActivity : Activity() {
             }
         }
         grid.emptyLabel = getString(R.string.guide_loading)
+        channels = Channels.shown(this)
         val range = TvGuide.range(System.currentTimeMillis())
-        grid.show(Channels.ALL, emptyMap(), range.first, range.last + 1)
+        grid.show(channels, emptyMap(), range.first, range.last + 1)
         grid.requestFocus()
     }
 
     override fun onStart() {
         super.onStart()
+        shown = this
         // Every time the guide comes back on screen: reuses what's loaded unless it's half an hour old.
         scope.launch {
             val now = System.currentTimeMillis()
@@ -62,7 +65,7 @@ class GuideActivity : Activity() {
             val range = TvGuide.range(now)
             val empty = guide.values.all { it.isEmpty() }
             grid.emptyLabel = getString(if (empty) R.string.guide_failed else R.string.guide_no_programmes)
-            if (!empty || !loaded) grid.show(Channels.ALL, guide, range.first, range.last + 1)
+            if (!empty || !loaded) grid.show(channels, guide, range.first, range.last + 1)
             loaded = true
         }
     }
@@ -79,7 +82,8 @@ class GuideActivity : Activity() {
         titleText.text = programme.title
         val now = System.currentTimeMillis()
         val format = if (DateUtils.isToday(programme.start)) clock else day
-        val times = "${format.format(programme.start)} – ${clock.format(programme.end)}"
+        val times = "${format.format(programme.start)} – ${clock.format(programme.end)}" +
+            programme.subtitle?.let { " · $it" }.orEmpty()
         whenText.text = when {
             programme.start <= now && now < programme.end ->
                 getString(R.string.guide_on_now, times, ((programme.end - now) / 60_000L).coerceAtLeast(1))
@@ -95,8 +99,24 @@ class GuideActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onStop() {
+        if (shown === this) shown = null
+        super.onStop()
+    }
+
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        /** The guide while it's on screen (main thread only). */
+        private var shown: GuideActivity? = null
+
+        /** Closes the guide if it's on screen (the guide's remote button, pressed again); false if it isn't. */
+        fun closeIfShown(): Boolean = shown?.let {
+            it.finish()
+            true
+        } ?: false
     }
 }

@@ -70,16 +70,26 @@ class Prefs(context: Context) {
             sp.edit().putString(KEY_CW_SOURCES, value.joinToString("\n")).remove(KEY_CW_SOURCE).apply()
         }
 
-    /** Remote buttons that open an app ([RemoteButtons.id] → package); [RemoteButtons.DEFAULT] until changed. */
+    /**
+     * Remote buttons that open an app ([RemoteButtons.id] → package, or [RemoteButtons.GUIDE]);
+     * [RemoteButtons.DEFAULT] until changed. Buttons saved by an older Cinema get Guide → guide
+     * added, until the buttons are saved again.
+     */
     var buttonApps: Map<Int, String>
-        get() = sp.getString(KEY_BUTTONS, null)?.let { stored ->
-            stored.split('\n').mapNotNull { line ->
-                val (code, pkg) = line.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
-                code.toIntOrNull()?.takeIf { it != 0 }?.let { it to pkg }
-            }.toMap()
-        } ?: RemoteButtons.DEFAULT
+        get() {
+            val stored = sp.getString(KEY_BUTTONS, null)?.let { stored ->
+                stored.split('\n').mapNotNull { line ->
+                    val (code, pkg) = line.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+                    code.toIntOrNull()?.takeIf { it != 0 }?.let { it to pkg }
+                }.toMap()
+            } ?: return RemoteButtons.DEFAULT
+            val guideKnown = sp.getBoolean(KEY_BUTTONS_GUIDE, false) || RemoteButtons.GUIDE_KEY in stored
+            return if (guideKnown) stored else stored + (RemoteButtons.GUIDE_KEY to RemoteButtons.GUIDE)
+        }
         set(value) {
-            sp.edit().putString(KEY_BUTTONS, value.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
+            sp.edit().putString(KEY_BUTTONS, value.entries.joinToString("\n") { "${it.key}=${it.value}" })
+                .putBoolean(KEY_BUTTONS_GUIDE, true)
+                .apply()
         }
 
     fun forgetPlex() {
@@ -99,5 +109,6 @@ class Prefs(context: Context) {
         const val KEY_CW_SOURCE = "cwSource"
         const val KEY_CW_SOURCES = "cwSources"
         const val KEY_BUTTONS = "buttonApps"
+        const val KEY_BUTTONS_GUIDE = "buttonAppsGuide" // saved since the guide could be assigned
     }
 }

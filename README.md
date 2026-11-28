@@ -19,7 +19,8 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
 | Hold OK on Netflix or Plex | Also: **Use for Continue watching**, to fill that row from Netflix instead of Plex, or back (Plex is the default) |
 | | Or **Add a second Continue watching row**: Plex and Netflix each get a row (slightly smaller tiles), and the apps move into one row that scrolls sideways. **Remove its Continue watching row** goes back to one; **Show its row on top** swaps them |
 | Move | The app lifts (larger, orange ring); the arrows carry it through the grid, OK puts it down, Back cancels |
-| TV guide (top right) | The guide for the Flemish channels (see below); also the remote's Guide button, if the TV passes it on |
+| TV guide (top right) | The guide for the Flemish channels and the Pro League (see below) |
+| Guide button on the remote | Opens the guide anywhere, and closes it again (once switched on, see below) |
 | All apps (top right) | Every app; hold OK on one to add it to the row or remove it |
 | Home or Back | Back to the start of Continue watching |
 | Google Play button on the remote | Opens Plex, until you assign it to another app (once switched on, see below) |
@@ -38,7 +39,7 @@ Download the newest `cinema-launcher-<version>.apk` from the [Releases page](htt
 "Build" seven times) and USB or network debugging in Developer options, connect with `adb connect <TV-IP>:5555`, then:
 
 ```powershell
-adb install -r cinema-launcher-1.9.apk
+adb install -r cinema-launcher-1.10.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link and app order stay.
@@ -70,19 +71,23 @@ rows and its notification panel; voice search, the Assistant, Sony's settings an
 
 ## TV guide
 
-The guide button in the top bar opens a programme guide for VTM, VRT 1, Play, VRT Canvas, VTM 2, Play Fictie, VTM 3,
-VTM 4, Play Actie, Ketnet, Play Crime, Play Reality, VTM Gold, VTM Xmas and Ketnet Junior: two and a half hours across
-the screen, with a line at the current time.
+The guide button in the top bar, or the remote's Guide button, opens a programme guide for VRT 1, VRT Canvas, VTM,
+VTM 2, Play, DAZN JPL 1 and 2 (the Jupiler Pro League, only when the DAZN app is installed), VTM 3, VTM 4, Ketnet,
+Ketnet Junior, Play Fictie, Play Actie, Play Crime, Play Reality, VTM Gold and VTM Xmas: two and a half hours across the screen, with a line at the current time.
 
 - **Up/Down** change channel, **Left/Right** step through its programmes (and further in time), **Channel +/−** jump a
   screen of channels. The programme in focus is shown large on top.
 - **OK** opens that channel's livestream in the broadcaster's app: **VRT MAX**, **VTM GO** or **Play**, which have to be
   installed (and signed in, where the app asks for it). Without the app, the link opens in the browser.
+- **Pro League:** the two DAZN rows show each match with its teams. DAZN has no links to its channels, so OK opens
+  the **DAZN** app on its Jupiler Pro League page, where the live match is on top: press **Kijk nu** there.
+- The Guide button works through Cinema's accessibility service (see below). To use another button for the guide,
+  hold OK on the guide button in the top bar and pick **Assign a remote button**.
 - The programmes come from Telenet's online TV guide, which needs no account; it covers from 6 hours back to about
   18 hours ahead. It isn't an official interface, so it may stop working one day; the channels still open then.
   Ketnet Junior isn't in it.
 
-The channel list is in `Channels.kt`.
+The channel list and its order are in `Channels.kt`.
 
 ## Remote buttons that open an app
 
@@ -94,7 +99,8 @@ app of your choice instead of what it did before:
   it again moves it to the new app. An app can have several buttons.
 - **Take one back:** hold OK on the app and pick **Remove the button "…"**. The button then does what it did before.
 - **Out of the box,** the Google Play button opens Plex. On this BRAVIA it sends key code 195 (`KEYCODE_BUTTON_8`),
-  which Sony's software turns into "open Google TV".
+  which Sony's software turns into "open Google TV". The Guide button (`KEYCODE_GUIDE`) opens Cinema's TV guide.
+- **The TV guide** can have buttons too: hold OK on the guide button in the top bar.
 
 Some buttons may never reach the service, if the TV handles them before Android passes keys on. Then pressing it while
 Cinema asks for a button does nothing.
@@ -167,11 +173,11 @@ app in place: uninstall it first.
 | `src/main/kotlin/PlexLinkActivity.kt` | The "enter this code at plex.tv/link" screen |
 | `src/main/kotlin/AllAppsActivity.kt` | The All apps grid |
 | `src/main/kotlin/ButtonService.kt` | Assigned remote buttons → their app, and Home → Cinema when it isn't the home app (accessibility key filter) |
-| `src/main/kotlin/RemoteButtons.kt` | Which buttons can be assigned, the default (Google Play → Plex), and button names |
+| `src/main/kotlin/RemoteButtons.kt` | Which buttons can be assigned, the defaults (Google Play → Plex, Guide → TV guide), and button names |
 | `src/main/kotlin/GuideActivity.kt` | The TV guide screen: the programme in focus on top, the grid below |
 | `src/main/kotlin/GuideView.kt` | The guide grid: channels, programmes on a time axis, the now line, D-pad navigation |
 | `src/main/kotlin/TvGuide.kt` | Loads the programmes from Telenet's online guide |
-| `src/main/kotlin/Channels.kt` | The guide's channels, their guide ids and livestream links, and opening them in VRT MAX, VTM GO or Play |
+| `src/main/kotlin/Channels.kt` | The guide's channels, their guide ids and livestream links, and opening them in VRT MAX, VTM GO, Play or DAZN |
 | `src/main/kotlin/PlexWatch.kt` | Tells when Plex is ready for a resume link, from Plex's accessibility events |
 
 - **Finding the server:** the launcher asks plex.tv for your servers and uses the first address that answers from
