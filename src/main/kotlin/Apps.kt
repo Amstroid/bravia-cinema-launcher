@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Drawable
 import android.widget.Toast
 
@@ -37,7 +38,10 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
                     label = info.loadLabel(pm).toString(),
                     banner = banner,
                     icon = icon,
-                    tile = banner?.let { TileBackground.forApp(it, icon) },
+                    // Only for apps you installed: the TV's own apps (Sony's Help: a ? and "Help" on grey) are
+                    // drawn the way they were designed.
+                    tile = banner?.takeUnless { isSystemApp(activity.applicationInfo) }
+                        ?.let { TileBackground.forApp(it, icon) },
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -126,3 +130,7 @@ class AppRepo(private val context: Context, private val prefs: Prefs) {
         )
     }
 }
+
+/** Whether [info] is one of the TV's own apps (built in, possibly updated since). */
+private fun isSystemApp(info: ApplicationInfo): Boolean =
+    info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
