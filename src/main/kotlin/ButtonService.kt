@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import android.view.accessibility.AccessibilityEvent
 
@@ -66,11 +67,47 @@ class ButtonService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) Channels.buttonPressed()
         // The viewer is using the remote: from now on, the screen they see is their choice.
         if (startupUntil != 0L && event.action == KeyEvent.ACTION_DOWN && event.keyCode !in WAKE_KEYS) {
             startupUntil = 0L
         }
-        return learn(event) ?: handleKey(event)
+        return learn(event) ?: zap(event) ?: handleKey(event)
+    }
+
+    /**
+     * While a channel opened from the guide is on screen: Program +/− open the next or previous
+     * channel in the guide's order (true), or null to handle the key as usual. A button that leaves
+     * the app (Netflix, Input, the mic, ...) ends that, so Program +/− then work as before.
+     */
+    private fun zap(event: KeyEvent): Boolean? {
+        val channel = Channels.watching ?: return null
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP -> 1
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> -1
+            else -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.keyCode !in ZAP_KEEPS) {
+                    Channels.watching = null
+                    Log.i(TAG, "key ${event.keyCode} (${RemoteButtons.id(event)}): no longer switching from ${channel.name}")
+                }
+                return null
+            }
+        }
+        if (HomeActivity.resumed || GuideActivity.isShown) {
+            Channels.watching = null
+            Log.i(TAG, "program +/-: Cinema is in front (home ${HomeActivity.resumed}), not switching")
+            return null
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val next = Channels.neighbour(this, channel, step) ?: return null
+            if (Channels.open(this, next)) {
+                Log.i(TAG, "program ${if (step > 0) "+" else "-"}: ${channel.name} -> ${next.name}")
+                val programme = TvGuide.onNow(next)?.title
+                val text = if (programme != null) getString(R.string.zap_to_programme, next.name, programme) else next.name
+                Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+            }
+        }
+        return true // its key-up and repeats too
     }
 
     /** While Cinema waits for a button to assign: takes it (true), or null when not learning. */
@@ -182,7 +219,7 @@ class ButtonService : AccessibilityService() {
         serviceInfo = serviceInfo.apply {
             eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_FOCUSED
-            packageNames = (homePackages + PlexClient.PLEX_PACKAGE).toTypedArray()
+            packageNames = (homePackages + PlexClient.PLEX_PACKAGE + Channels.appPackages).toTypedArray()
         }
         PlexWatch.connected = true
         ContextCompat.registerReceiver(
@@ -210,6 +247,7 @@ class ButtonService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString()
+        if (pkg != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) Channels.windowShown(pkg)
         if (pkg == PlexClient.PLEX_PACKAGE) {
             PlexWatch.onEvent(event.eventType, event.className?.toString())
         } else if (pkg in homePackages) {
@@ -230,6 +268,22 @@ class ButtonService : AccessibilityService() {
 
         /** Google TV's home screen, and the older Android TV one. */
         val GOOGLE_HOMES = setOf("com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher")
+
+        /** Keys used inside a broadcaster's app: they don't end Program +/− switching channels. */
+        val ZAP_KEEPS = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE,
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_INFO,
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_RED, KeyEvent.KEYCODE_PROG_GREEN,
+            KeyEvent.KEYCODE_PROG_YELLOW, KeyEvent.KEYCODE_PROG_BLUE,
+            KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_WAKEUP, KeyEvent.KEYCODE_SLEEP,
+        ) + (KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9)
 
         /** Keys that wake the TV: their key-up can arrive after waking, so they don't end start-up. */
         val WAKE_KEYS = setOf(

@@ -62,11 +62,12 @@
     <string name="all_apps_hint">Hold OK on an app to add it to the home row or remove it</string>
 
     <string name="button_service_label">Cinema: remote buttons</string>
-    <string name="button_service_description">Makes the remote buttons you assign in Cinema (hold OK on an app) open their app; until you change it, the Google Play button opens Plex. If another app is the default home screen, it also makes Home open Cinema, and opens Cinema in its place when the TV starts or wakes up. Android passes this service the remote\'s key presses; it acts only on those buttons and passes every other key on unchanged. To resume Plex items without errors, it also notices when Plex has finished loading, from the type of Plex\'s window events only. For that start-up switch it notices only which app a window belongs to. It doesn\'t read the screen.</string>
+    <string name="button_service_description">Makes the remote buttons you assign in Cinema (hold OK on an app) open their app; until you change it, the Google Play button opens Plex. If another app is the default home screen, it also makes Home open Cinema, and opens Cinema in its place when the TV starts or wakes up. Android passes this service the remote\'s key presses; it acts only on those buttons and passes every other key on unchanged. To resume Plex items without errors, it also notices when Plex has finished loading, from the type of Plex\'s window events only. For that start-up switch, and to switch channels opened from Cinema\'s TV guide with Program +/−, it notices only which app a window belongs to. It doesn\'t read the screen.</string>
     <string name="guide">TV guide</string>
     <string name="guide_loading">Loading the guide…</string>
     <string name="guide_no_programmes">No guide for this channel</string>
     <string name="guide_failed">The guide didn’t load</string>
     <string name="guide_on_now">%1$s · on now, %2$d min left</string>
     <string name="guide_watch">OK: watch %1$s live</string>
+    <string name="zap_to_programme">%1$s · %2$s</string>
 </resources>

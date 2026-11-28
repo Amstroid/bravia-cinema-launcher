@@ -44,6 +44,12 @@ object TvGuide {
         return first until first + 4 * SEGMENT_MS
     }
 
+    /** What's on [channel] at [now], from the guide already loaded (null if it isn't, or nothing is known). */
+    fun onNow(channel: GuideChannel, now: Long = System.currentTimeMillis()): Programme? {
+        val id = channel.guideId ?: return null
+        return cached?.second?.get(id)?.firstOrNull { now >= it.start && now < it.end }
+    }
+
     /** Programmes per Telenet channel id, sorted; empty for channels the guide couldn't load. */
     suspend fun load(now: Long = System.currentTimeMillis()): Map<String, List<Programme>> {
         cached?.let { (at, guide) -> if (now - at < KEEP_MS && guide.isNotEmpty()) return guide }

@@ -57,7 +57,6 @@ class GuideActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        shown = this
         // Every time the guide comes back on screen: reuses what's loaded unless it's half an hour old.
         scope.launch {
             val now = System.currentTimeMillis()
@@ -99,9 +98,17 @@ class GuideActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onStop() {
+    override fun onResume() {
+        super.onResume()
+        shown = this
+        // Back in the guide: Program +/− page through it again (unless an app it just opened is settling).
+        if (Channels.cinemaShown()) android.util.Log.i("CinemaGuide", "guide shown: no longer switching channels")
+    }
+
+    // Resumed rather than started: after fast app switches Android can leave the guide paused, unstopped.
+    override fun onPause() {
         if (shown === this) shown = null
-        super.onStop()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -110,8 +117,10 @@ class GuideActivity : Activity() {
     }
 
     companion object {
-        /** The guide while it's on screen (main thread only). */
+        /** The guide while it's the screen in front, between onResume and onPause (main thread only). */
         private var shown: GuideActivity? = null
+
+        val isShown: Boolean get() = shown != null
 
         /** Closes the guide if it's on screen (the guide's remote button, pressed again); false if it isn't. */
         fun closeIfShown(): Boolean = shown?.let {

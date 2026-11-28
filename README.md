@@ -21,6 +21,7 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
 | Move | The app lifts (larger, orange ring); the arrows carry it through the grid, OK puts it down, Back cancels |
 | TV guide (top right) | The guide for the Flemish channels and the Pro League (see below) |
 | Guide button on the remote | Opens the guide anywhere, and closes it again (once switched on, see below) |
+| Program +/− on the remote | While watching a channel opened from the guide: the next or previous channel |
 | All apps (top right) | Every app; hold OK on one to add it to the row or remove it |
 | Home or Back | Back to the start of Continue watching |
 | Google Play button on the remote | Opens Plex, until you assign it to another app (once switched on, see below) |
@@ -39,7 +40,7 @@ Download the newest `cinema-launcher-<version>.apk` from the [Releases page](htt
 "Build" seven times) and USB or network debugging in Developer options, connect with `adb connect <TV-IP>:5555`, then:
 
 ```powershell
-adb install -r cinema-launcher-1.10.apk
+adb install -r cinema-launcher-1.11.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link and app order stay.
@@ -79,6 +80,12 @@ Ketnet Junior, Play Fictie, Play Actie, Play Crime, Play Reality, VTM Gold and V
   screen of channels. The programme in focus is shown large on top.
 - **OK** opens that channel's livestream in the broadcaster's app: **VRT MAX**, **VTM GO** or **Play**, which have to be
   installed (and signed in, where the app asks for it). Without the app, the link opens in the browser.
+- **Program +/−** while you watch a channel opened from the guide: the next or previous channel in the guide's order
+  opens (in its own app), with its name and current programme shown briefly. This stops once you go back to Cinema or
+  press a button that leaves the app (Netflix, Input, the mic...); Program +/− then do what they did before. Needs
+  Cinema's accessibility service (see below), which for this also notes which app a window belongs to for VRT MAX,
+  VTM GO, Play and DAZN: VTM GO, when already running, restarts itself on a link and can drop behind the previous
+  screen, and Cinema then brings it back.
 - **Pro League:** the two DAZN rows show each match with its teams. DAZN has no links to its channels, so OK opens
   the **DAZN** app on its Jupiler Pro League page, where the live match is on top: press **Kijk nu** there.
 - The Guide button works through Cinema's accessibility service (see below). To use another button for the guide,

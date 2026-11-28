@@ -217,6 +217,9 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        // Whatever opens next wasn't opened from the guide (unless an app it just opened is settling).
+        if (Channels.cinemaShown()) Log.i(TAG, "home shown: no longer switching channels")
         playbackJob?.cancel() // back on the home screen: stop nudging Plex
         loadApps()
         loadArt()
@@ -226,6 +229,11 @@ class HomeActivity : Activity() {
     override fun onStart() {
         super.onStart()
         inFront = true
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -970,6 +978,13 @@ class HomeActivity : Activity() {
     companion object {
         /** Whether Cinema's home screen is on screen (between onStart and onStop). */
         @Volatile var inFront = false
+            private set
+
+        /**
+         * Whether the home screen is the screen in front (between onResume and onPause). Stricter than
+         * [inFront]: after fast app switches Android can leave Cinema paused without stopping it.
+         */
+        @Volatile var resumed = false
             private set
 
         private const val TAG = "Cinema"

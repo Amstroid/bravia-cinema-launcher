@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 
 /**
@@ -58,6 +61,56 @@ object Channels {
         GuideChannel("VTM Xmas", "vtmkzoom", VTM_LIVE + "vtm-xmas", VTM),
     )
 
+    /**
+     * The channel last opened from the guide, while it may still be what's on screen: Program +/−
+     * step from it to the next or previous channel ([ButtonService]). Cleared when Cinema's home or
+     * guide shows, or a button is pressed that leaves the app (see ButtonService.ZAP_KEEPS).
+     */
+    @Volatile var watching: GuideChannel? = null
+
+    /**
+     * When (elapsedRealtime) a channel's app was last opened, while it may still be settling; 0 once
+     * a button is pressed. VTM GO, when already running, restarts its own screen on a link and can
+     * lose the front to whatever was behind it; [settle] then brings it back.
+     */
+    @Volatile private var openedAt = 0L
+
+    /** The last app (broadcaster or home screen) seen bringing up a window, and when; from [ButtonService]. */
+    @Volatile private var frontApp: String? = null
+    @Volatile private var frontAt = 0L
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The broadcaster apps, for [ButtonService] to note when their windows come up. */
+    val appPackages: Collection<String> get() = APPS.values
+
+    /** A button was pressed: whatever is on screen now is the viewer's doing, don't bring anything back. */
+    fun buttonPressed() {
+        openedAt = 0L
+    }
+
+    /** A window of [pkg] (a broadcaster app, a home screen or Plex) came up. */
+    fun windowShown(pkg: String) {
+        frontApp = pkg
+        frontAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Cinema's home or guide came up: Program +/− stop switching, unless an app it just opened is settling. */
+    fun cinemaShown(): Boolean {
+        if (openedAt != 0L && SystemClock.elapsedRealtime() - openedAt < SETTLE_MS) return false
+        val was = watching != null
+        watching = null
+        return was
+    }
+
+    /** The channel [step] places after [from] in the guide's order, going round at the ends. */
+    fun neighbour(context: Context, from: GuideChannel, step: Int): GuideChannel? {
+        val list = shown(context)
+        val index = list.indexOfFirst { it.name == from.name }
+        if (index < 0 || list.size < 2) return null
+        return list[(index + step).mod(list.size)]
+    }
+
     /** The channels to list on this TV: [ALL], minus those whose app isn't installed. */
     fun shown(context: Context): List<GuideChannel> =
         ALL.filter { channel -> channel.onlyWith == null || installed(context, channel.onlyWith) }
@@ -81,7 +134,17 @@ object Channels {
         // Pinning the app skips the "open with" chooser (the TV's browser also takes play.tv links).
         if (app != null) intent.setPackage(app)
         val start = app?.let { appStart(context, it) }
-        return start(context, intent, channel) || (start != null && start(context, start, channel))
+        val opened = start(context, intent, channel) || (start != null && start(context, start, channel))
+        if (opened) {
+            watching = channel
+            if (app != null && start != null) {
+                val stamp = SystemClock.elapsedRealtime()
+                openedAt = stamp
+                val appContext = context.applicationContext
+                for (delay in SETTLE_CHECKS) main.postDelayed({ settle(appContext, channel, app, start, stamp) }, delay)
+            }
+        }
+        return opened
     }
 
     private fun start(context: Context, intent: Intent, channel: GuideChannel): Boolean = try {
@@ -91,6 +154,23 @@ object Channels {
     } catch (e: Exception) {
         Log.w(TAG, "couldn't open ${channel.name} with ${intent.data ?: intent.component}: $e")
         false
+    }
+
+    /**
+     * Shortly after opening [channel] in [app]: if no button was pressed since, and Cinema or another
+     * app has come up in front of it, bring [app] back to the front (its task still has the channel).
+     */
+    private fun settle(context: Context, channel: GuideChannel, app: String, start: Intent, stamp: Long) {
+        if (openedAt != stamp || watching != channel) return
+        val other = frontApp?.takeIf { frontAt > stamp && it != app }
+        val cinema = HomeActivity.resumed || GuideActivity.isShown
+        if (!cinema && other == null) return
+        Log.i(TAG, "${channel.name}: $app lost the front to ${other ?: "Cinema"}, bringing it back")
+        try {
+            context.startActivity(start)
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't bring back $app: $e")
+        }
     }
 
     private fun appStart(context: Context, pkg: String): Intent? = context.packageManager.let {
@@ -106,4 +186,6 @@ object Channels {
     }
 
     private const val TAG = "CinemaGuide"
+    private const val SETTLE_MS = 5_000L // an app opened this recently may still be settling
+    private val SETTLE_CHECKS = listOf(1_500L, 3_500L) // after opening: is the app still in front?
 }
