@@ -1,7 +1,6 @@
 package local.cinema.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.os.Bundle
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
@@ -13,9 +12,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Every launchable app, including the non-media ones kept out of the home row. Opened with
- * [EXTRA_EDIT] (the pencil on the home screen) it edits the home row instead: OK on an app puts it
- * on the row or takes it off, and the tiles show which are on it.
+ * Every launchable app, including the non-media ones kept out of the home row, and where the home
+ * row is edited: the apps on the row come first, in its order, with an orange tick. OK opens an app;
+ * holding OK puts it on the row (at the end) or takes it off, and the tick follows at once.
  */
 class AllAppsActivity : Activity() {
 
@@ -27,12 +26,7 @@ class AllAppsActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_all_apps)
         repo = AppRepo(this, Prefs(this))
-        val editing = intent.getBooleanExtra(EXTRA_EDIT, false)
-        findViewById<TextView>(R.id.allTitle).apply {
-            typeface = ResourcesCompat.getFont(this@AllAppsActivity, R.font.space_grotesk)
-            if (editing) setText(R.string.edit_row)
-        }
-        if (editing) findViewById<TextView>(R.id.allHint).setText(R.string.edit_row_hint)
+        findViewById<TextView>(R.id.allTitle).typeface = ResourcesCompat.getFont(this, R.font.space_grotesk)
 
         val grid = findViewById<VerticalGridView>(R.id.allGrid)
         grid.setNumColumns(COLUMNS)
@@ -41,8 +35,8 @@ class AllAppsActivity : Activity() {
         grid.verticalSpacing = dp(14)
         adapter = AppsAdapter(
             onFocus = {},
-            onClick = { if (editing) flip(it) else repo.launch(this, it) },
-            onLongClick = { if (editing) flip(it) else toggleInRow(it) },
+            onClick = { repo.launch(this, it) },
+            onLongClick = ::flip,
             tileWidthDp = 132,
             tileHeightDp = 74,
             focusScale = 1.08f,
@@ -50,23 +44,19 @@ class AllAppsActivity : Activity() {
         grid.adapter = adapter
 
         scope.launch {
-            if (editing) {
-                val (apps, row) = withContext(Dispatchers.IO) { editList() }
-                adapter.apps = apps
-                adapter.onRow = row
-            } else {
-                adapter.apps = withContext(Dispatchers.IO) { repo.allApps() }
-            }
+            val (apps, row) = withContext(Dispatchers.IO) { listAndRow() }
+            adapter.apps = apps
+            adapter.onRow = row
             grid.requestFocus()
         }
     }
 
     /**
-     * For editing: the apps on the home row first, in its order, then the others by name (they stay
-     * in place while you edit), and which are on the row. With SmartTube in YouTube's place,
-     * YouTube itself is listed too, to put it on the row next to SmartTube.
+     * The apps on the home row first, in its order, then the others by name (they stay in place while
+     * you add and remove them), and which are on the row. With SmartTube in YouTube's place, YouTube
+     * itself is listed too, to put it on the row next to SmartTube.
      */
-    private fun editList(): Pair<List<AppEntry>, Set<String>> {
+    private fun listAndRow(): Pair<List<AppEntry>, Set<String>> {
         val all = repo.allApps()
         val row = repo.homeRow(all)
         val rest = all.filter { it !in row }
@@ -75,7 +65,7 @@ class AllAppsActivity : Activity() {
 
     /** Puts [app] on the home row (at the end) or takes it off. */
     private fun flip(app: AppEntry) {
-        val row = adapter.onRow ?: return
+        val row = adapter.onRow ?: return // still loading
         val on = app.packageName !in row
         adapter.onRow = if (on) row + app.packageName else row - app.packageName // shown at once
         scope.launch {
@@ -86,25 +76,12 @@ class AllAppsActivity : Activity() {
         }
     }
 
-    private fun toggleInRow(app: AppEntry) {
-        val inRow = app.packageName in repo.rowPackages()
-        val choice = getString(if (inRow) R.string.remove_from_row else R.string.add_to_row)
-        AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
-            .setTitle(app.label)
-            .setItems(arrayOf(choice)) { _, _ ->
-                if (inRow) repo.remove(app.packageName) else repo.add(app.packageName)
-            }
-            .show()
-    }
-
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
     }
 
-    companion object {
-        /** Edit the home row instead of opening apps. */
-        const val EXTRA_EDIT = "edit"
-        private const val COLUMNS = 6
+    private companion object {
+        const val COLUMNS = 6
     }
 }

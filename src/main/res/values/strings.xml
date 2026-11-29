@@ -30,7 +30,6 @@
     <string name="move">Move</string>
     <string name="move_hint">Move it with the arrows · OK to place it · Back to cancel</string>
     <string name="remove_from_row">Remove from the home row</string>
-    <string name="add_to_row">Add to the home row</string>
     <string name="cant_open">Couldn\'t open %1$s</string>
 
     <string name="assign_button">Assign a remote button</string>
@@ -59,11 +58,9 @@
     <string name="try_again">Try again</string>
     <string name="cancel">Cancel</string>
 
-    <string name="edit_row">Edit the home row</string>
-    <string name="edit_row_hint">OK on an app shows it on the home row or takes it off · Back when you’re done</string>
     <string name="edit_row_on">%1$s, on the home row</string>
     <string name="edit_row_off">%1$s, not on the home row</string>
-    <string name="all_apps_hint">Hold OK on an app to add it to the home row or remove it</string>
+    <string name="all_apps_hint">OK opens an app · hold OK to put it on the home row or take it off (ticked: on the row)</string>
 
     <string name="button_service_label">Cinema: remote buttons</string>
     <string name="button_service_description">Makes the remote buttons you assign in Cinema (hold OK on an app) open their app; until you change it, the Google Play button opens Plex. If another app is the default home screen, it also makes Home open Cinema, and opens Cinema in its place when the TV starts or wakes up. Android passes this service the remote\'s key presses; it acts only on those buttons and passes every other key on unchanged. To resume Plex items without errors, it also notices when Plex has finished loading, from the type of Plex\'s window events only. For that start-up switch, and to switch channels opened from Cinema\'s TV guide with Program +/−, it notices only which app a window belongs to. It doesn\'t read the screen.</string>

@@ -187,9 +187,8 @@ class HomeActivity : Activity() {
         val inputs = findViewById<ImageButton>(R.id.btnInputs)
         val guide = findViewById<ImageButton>(R.id.btnGuide)
         val allApps = findViewById<ImageButton>(R.id.btnAllApps)
-        val editRow = findViewById<ImageButton>(R.id.btnEditRow)
         val settings = findViewById<ImageButton>(R.id.btnSettings)
-        listOf(inputs, guide, allApps, editRow, settings).forEach { button ->
+        listOf(inputs, guide, allApps, settings).forEach { button ->
             button.setOnFocusChangeListener { v, hasFocus -> animateFocus(v, hasFocus, 1.1f) }
             button.nextFocusDownId = R.id.cwRow
         }
@@ -203,9 +202,6 @@ class HomeActivity : Activity() {
             true
         }
         allApps.setOnClickListener { startActivity(Intent(this, AllAppsActivity::class.java)) }
-        editRow.setOnClickListener {
-            startActivity(Intent(this, AllAppsActivity::class.java).putExtra(AllAppsActivity.EXTRA_EDIT, true))
-        }
         settings.setOnClickListener { startSafely(Intent(Settings.ACTION_SETTINGS)) }
 
         val filter = IntentFilter().apply {
