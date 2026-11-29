@@ -23,6 +23,12 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Test builds (GitHub Actions in Sander's fork): their own package, so they install next
+            // to the real Cinema, which is signed with another key.
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
