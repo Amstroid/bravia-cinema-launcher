@@ -18,7 +18,8 @@ import java.util.Locale
 /**
  * The guide grid: channels down the left, programmes laid out along a time axis, a line at the
  * current time. Drawn in one view and driven by the D-pad: Up/Down change channel, Left/Right step
- * through that channel's programmes (scrolling the time axis), OK picks the channel.
+ * through that channel's programmes (scrolling the time axis), OK picks the channel, holding OK
+ * offers the focused programme (to follow the series).
  */
 class GuideView @JvmOverloads constructor(
     context: Context,
@@ -28,8 +29,14 @@ class GuideView @JvmOverloads constructor(
     /** Called when the focused channel or programme changes (programme null: none known). */
     var onFocus: (GuideChannel, Programme?) -> Unit = { _, _ -> }
 
-    /** Called on OK. */
+    /** Called on OK (on release, so that holding OK doesn't pick too). */
     var onPick: (GuideChannel) -> Unit = {}
+
+    /** Called when OK is held on a programme. */
+    var onHold: (GuideChannel, Programme) -> Unit = { _, _ -> }
+
+    /** OK is being held and [onHold] has been called: its release doesn't pick. */
+    private var held = false
 
     /** Shown in a channel's row while it has no programmes (loading, or none in the guide). */
     var emptyLabel: String = ""
@@ -132,6 +139,9 @@ class GuideView @JvmOverloads constructor(
         if (channels.isNotEmpty()) onFocus(channels[row], focused())
     }
 
+    /** Tells [onFocus] about the focused programme again (after something about it changed). */
+    fun refocus() = notifyFocus()
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (channels.isEmpty()) return super.onKeyDown(keyCode, event)
         when (keyCode) {
@@ -144,12 +154,32 @@ class GuideView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_RIGHT -> step(1)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A -> {
-                if (event.repeatCount == 0) onPick(channels[row])
+                if (event.repeatCount == 0) {
+                    held = false
+                    event.startTracking() // for onKeyLongPress
+                }
             }
             else -> return super.onKeyDown(keyCode, event)
         }
         return true
     }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isOk(keyCode) || channels.isEmpty()) return super.onKeyLongPress(keyCode, event)
+        held = true
+        focused()?.let { onHold(channels[row], it) }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isOk(keyCode) || channels.isEmpty()) return super.onKeyUp(keyCode, event)
+        if (!held && event.isTracking && !event.isCanceled) onPick(channels[row])
+        held = false
+        return true
+    }
+
+    private fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A
 
     private fun moveRow(to: Int) {
         row = to

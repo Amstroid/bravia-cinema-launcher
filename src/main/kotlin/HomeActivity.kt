@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -51,6 +52,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** The home screen (mockup A "Cinema"): a hero for the focused item, Continue watching, two rows of apps. */
@@ -111,6 +114,7 @@ class HomeActivity : Activity() {
     private var orderBeforeMove: List<AppEntry> = emptyList()
     private var buttonPrompt: AlertDialog? = null // "press the button for this app", while open
     private val bannerBackdrops = HashMap<String, Drawable>() // 1280x720 each; only apps without artwork use them
+    private val shownEpisodes = HashMap<String, NewEpisode>() // New episodes cards by ratingKey, for hold OK
 
     private val packageChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -153,13 +157,14 @@ class HomeActivity : Activity() {
             setFontVariationSettings("'wght' 500")
         }
 
-        cwAdapter = CwAdapter(onFocus = { showCard(it, row = 0) }, onClick = ::openCard)
+        cwAdapter = CwAdapter(onFocus = { showCard(it, row = 0) }, onClick = ::openCard, onLongClick = ::holdCard)
         cwRow.adapter = cwAdapter
         cwRow.itemAnimator = null // its add/change animations would cancel the focus zoom
         cwRow.horizontalSpacing = dp(14)
         alignRow(cwRow, dp(48 + 180 + 14))
 
-        cw2Adapter = CwAdapter(onFocus = { showCard(it, row = 1) }, onClick = ::openCard).apply { compact = true }
+        cw2Adapter = CwAdapter(onFocus = { showCard(it, row = 1) }, onClick = ::openCard, onLongClick = ::holdCard)
+            .apply { compact = true }
         cwRow2.adapter = cw2Adapter
         cwRow2.itemAnimator = null
         cwRow2.horizontalSpacing = dp(14)
@@ -286,11 +291,11 @@ class HomeActivity : Activity() {
     private fun action(kind: CwCard.Kind, title: Int, message: String) = CwCard.Action(kind, getString(title), message)
 
     /**
-     * The apps the Continue watching rows come from, top row first: the user's pick (Plex, Netflix,
-     * or both), Plex if those are gone.
+     * What the Continue watching rows come from, top row first: the user's pick (Plex, Netflix,
+     * New episodes, or two of them), Plex if those are gone.
      */
     private fun cwSources(): List<String> =
-        prefs.cwSources.filter { it in CW_SOURCES && isInstalled(it) }.distinct().take(2)
+        prefs.cwSources.filter { it in CW_SOURCES && (it == Episodes.SOURCE || isInstalled(it)) }.distinct().take(2)
             .ifEmpty { listOf(PlexClient.PLEX_PACKAGE) }
 
     private fun isInstalled(pkg: String): Boolean =
@@ -300,16 +305,28 @@ class HomeActivity : Activity() {
             false
         }
 
-    private fun sourceName(pkg: String): String =
-        getString(if (pkg == NETFLIX_PACKAGE) R.string.netflix else R.string.plex)
+    private fun sourceName(pkg: String): String = getString(
+        when (pkg) {
+            NETFLIX_PACKAGE -> R.string.netflix
+            Episodes.SOURCE -> R.string.new_episodes
+            else -> R.string.plex
+        },
+    )
+
+    /** A row's heading: "Continue watching · from Plex", or "New episodes · from the TV guide". */
+    private fun labelRow(label: TextView, source: TextView, pkg: String) {
+        val episodes = pkg == Episodes.SOURCE
+        label.setText(if (episodes) R.string.new_episodes else R.string.continue_watching)
+        source.text = if (episodes) getString(R.string.from_guide) else getString(R.string.from_app, sourceName(pkg))
+    }
 
     /** Loads every Continue watching row (one per source), each shown as soon as it's in. */
     private fun refreshContinueWatching() {
         cwJob?.cancel()
         val sources = cwSources()
         applySections(two = sources.size == 2)
-        cwSourceLabel.text = getString(R.string.from_app, sourceName(sources[0]))
-        sources.getOrNull(1)?.let { cwSourceLabel2.text = getString(R.string.from_app, sourceName(it)) }
+        labelRow(cwLabel, cwSourceLabel, sources[0])
+        sources.getOrNull(1)?.let { labelRow(cwLabel2, cwSourceLabel2, it) }
         cwJob = scope.launch {
             sources.forEachIndexed { row, source ->
                 launch {
@@ -322,6 +339,7 @@ class HomeActivity : Activity() {
     }
 
     private suspend fun cardsFor(source: String): List<CwCard> {
+        if (source == Episodes.SOURCE) return episodeCards()
         val name = sourceName(source)
         val nothing = { listOf(CwCard.Action(CwCard.Kind.OPEN_SOURCE, getString(R.string.nothing_title), getString(R.string.nothing_message, name), source)) }
         if (source == PlexClient.PLEX_PACKAGE) {
@@ -337,6 +355,78 @@ class HomeActivity : Activity() {
             items == null -> listOf(CwCard.Action(CwCard.Kind.GRANT, getString(R.string.grant_title, name), getString(R.string.grant_message)))
             items.isEmpty() -> nothing()
             else -> items.map { CwCard.Item(it) }
+        }
+    }
+
+    /** The New episodes row: the followed series' episodes of the last week ([Episodes]). */
+    private suspend fun episodeCards(): List<CwCard> {
+        if (prefs.followedSeries.isEmpty()) {
+            return listOf(action(CwCard.Kind.OPEN_GUIDE, R.string.episodes_follow_title, getString(R.string.episodes_follow_message)))
+        }
+        val episodes = Episodes.load(prefs) // its own thread for the guide; reads prefs here
+            ?: return listOf(action(CwCard.Kind.RETRY, R.string.guide_failed, getString(R.string.episodes_failed_message)))
+        if (episodes.isEmpty()) {
+            return listOf(action(CwCard.Kind.OPEN_GUIDE, R.string.episodes_none_title, getString(R.string.episodes_none_message)))
+        }
+        val day = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
+        val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+        return episodes.map { episode ->
+            val channel = Channels.ALL.firstOrNull { it.guideId == episode.channelId }
+            val aired = if (DateUtils.isToday(episode.start)) clock.format(episode.start) else day.format(episode.start)
+            val meta = listOf(episode.episode, channel?.name, aired).filter { !it.isNullOrBlank() }.joinToString(" · ")
+            val key = EPISODE_KEY + episode.key
+            shownEpisodes[key] = episode
+            CwCard.Item(
+                CwItem(
+                    ratingKey = key,
+                    title = episode.series,
+                    badge = episode.episode,
+                    subtitle = meta,
+                    progress = 0f,
+                    timeLeft = "",
+                    thumbUrl = null,
+                    artUrl = null,
+                    deepLink = "", // opens the broadcaster's app (openInApp)
+                    resumeSeconds = 0,
+                    app = channel?.let(Channels::appFor).orEmpty(),
+                    color = channel?.color ?: getColor(R.color.accent),
+                ),
+            )
+        }
+    }
+
+    /** Hold OK on a card: for a New episodes card, "Seen" or stop following its series. */
+    private fun holdCard(card: CwCard): Boolean {
+        val episode = (card as? CwCard.Item)?.item?.ratingKey?.let { shownEpisodes[it] } ?: return false
+        val choices: List<Pair<String, () -> Unit>> = listOf(
+            getString(R.string.episode_seen) to { Episodes.markSeen(prefs, episode) },
+            getString(R.string.episode_unfollow, episode.series) to { Episodes.unfollow(prefs, episode.series) },
+        )
+        AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
+            .setTitle(episode.series)
+            .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                choices[which].second()
+                refreshContinueWatching()
+            }
+            .show()
+        return true
+    }
+
+    /** Hold OK on the guide button: put the New episodes row on the home screen, move it or take it off. */
+    private fun episodesRowChoices(): List<Pair<String, () -> Unit>> {
+        val sources = cwSources()
+        val episodes = Episodes.SOURCE
+        return when {
+            episodes !in sources && sources.size < 2 ->
+                listOf(getString(R.string.episodes_add_row) to { setCwSources(sources + episodes, "") })
+            episodes !in sources ->
+                listOf(getString(R.string.episodes_instead, sourceName(sources[1])) to { setCwSources(listOf(sources[0], episodes), "") })
+            sources.size == 2 -> listOfNotNull(
+                (getString(R.string.episodes_on_top) to { setCwSources(listOf(episodes) + (sources - episodes), "") })
+                    .takeIf { sources[1] == episodes },
+                getString(R.string.episodes_remove_row) to { setCwSources(sources - episodes, "") },
+            )
+            else -> listOf(getString(R.string.episodes_remove_row) to { setCwSources(listOf(PlexClient.PLEX_PACKAGE), "") })
         }
     }
 
@@ -612,6 +702,7 @@ class HomeActivity : Activity() {
                     refreshContinueWatching()
                 }
                 CwCard.Kind.OPEN_SOURCE -> launchPackage(card.app ?: cwSources().first())
+                CwCard.Kind.OPEN_GUIDE -> openGuide()
                 CwCard.Kind.GRANT, CwCard.Kind.LOADING -> Unit
             }
         }
@@ -622,6 +713,10 @@ class HomeActivity : Activity() {
      * which resumes it there. The link may only open that same app; if it fails, the app opens.
      */
     private fun openInApp(item: CwItem) {
+        if (item.deepLink.isBlank()) { // New episodes: the broadcaster's app, or the guide if it's unknown
+            if (item.app.isBlank()) openGuide() else launchPackage(item.app)
+            return
+        }
         val intent = try {
             Intent.parseUri(item.deepLink, Intent.URI_INTENT_SCHEME)
         } catch (e: Exception) {
@@ -779,7 +874,11 @@ class HomeActivity : Activity() {
             pkg !in CW_SOURCES -> emptyList()
             pkg !in sources -> listOf(
                 getString(R.string.use_for_cw) to { setCwSources(listOf(pkg), pkg) },
-                getString(R.string.add_cw_row) to { setCwSources(sources + pkg, pkg) },
+                if (sources.size < 2) {
+                    getString(R.string.add_cw_row) to { setCwSources(sources + pkg, pkg) }
+                } else {
+                    getString(R.string.cw_replace_second, sourceName(sources[1])) to { setCwSources(listOf(sources[0], pkg), pkg) }
+                },
             )
             sources.size == 2 -> listOfNotNull(
                 (getString(R.string.cw_row_first) to { setCwSources(listOf(pkg) + (sources - pkg), pkg) }).takeIf { sources[1] == pkg },
@@ -828,7 +927,7 @@ class HomeActivity : Activity() {
 
     /** Hold OK on the top bar's guide button: the remote buttons that open the guide. */
     private fun editButtons(target: String, label: String) {
-        val choices = buttonChoices(target, label)
+        val choices = (if (target == RemoteButtons.GUIDE) episodesRowChoices() else emptyList()) + buttonChoices(target, label)
         AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
             .setTitle(label)
             .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
@@ -1003,6 +1102,7 @@ class HomeActivity : Activity() {
         private const val ACTION_VIEW_INPUTS = "com.android.tv.action.VIEW_INPUTS"
         private const val LIVE_TV_PACKAGE = "com.sony.dtv.tvx"
         private const val NETFLIX_PACKAGE = "com.netflix.ninja"
-        private val CW_SOURCES = setOf(PlexClient.PLEX_PACKAGE, NETFLIX_PACKAGE) // apps that can feed Continue watching
+        private val CW_SOURCES = setOf(PlexClient.PLEX_PACKAGE, NETFLIX_PACKAGE, Episodes.SOURCE) // what can feed a row
+        private const val EPISODE_KEY = "episode:" // ratingKey prefix of New episodes cards
     }
 }

@@ -74,4 +74,27 @@
     <string name="guide_on_now">%1$s · on now, %2$d min left</string>
     <string name="guide_watch">OK: watch %1$s live</string>
     <string name="zap_to_programme">%1$s · %2$s</string>
+
+    <string name="new_episodes">New episodes</string>
+    <string name="from_guide">· from the TV guide</string>
+    <string name="cw_replace_second">Show its row instead of %1$s</string>
+    <string name="guide_hold_follow">Hold OK: follow this series</string>
+    <string name="guide_hold_unfollow">Hold OK: stop following this series</string>
+    <string name="follow_series">Follow this series (New episodes on the home screen)</string>
+    <string name="unfollow_series">Stop following this series</string>
+    <string name="following">Following %1$s</string>
+    <string name="following_row_added">Following %1$s · its new episodes show up on the home screen</string>
+    <string name="following_no_room">Following %1$s · to show New episodes, hold OK on the TV guide button on the home screen</string>
+    <string name="unfollowed">No longer following %1$s</string>
+    <string name="episodes_follow_title">Follow a series</string>
+    <string name="episodes_follow_message">In the TV guide, hold OK on a programme to follow its series; its new episodes show up here</string>
+    <string name="episodes_none_title">No new episodes</string>
+    <string name="episodes_none_message">Nothing new this week from the series you follow</string>
+    <string name="episodes_failed_message">New episodes come from Telenet\'s online TV guide, which didn\'t answer</string>
+    <string name="episode_seen">Seen: take it off the row</string>
+    <string name="episode_unfollow">Stop following %1$s</string>
+    <string name="episodes_add_row">Add a New episodes row</string>
+    <string name="episodes_instead">Show New episodes instead of %1$s</string>
+    <string name="episodes_on_top">Show New episodes on top</string>
+    <string name="episodes_remove_row">Remove the New episodes row</string>
 </resources>

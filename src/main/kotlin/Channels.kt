@@ -115,6 +115,9 @@ object Channels {
     fun shown(context: Context): List<GuideChannel> =
         ALL.filter { channel -> channel.onlyWith == null || installed(context, channel.onlyWith) }
 
+    /** The broadcaster app [channel] opens in (VRT MAX, VTM GO, Play or DAZN). */
+    fun appFor(channel: GuideChannel): String? = APPS[Uri.parse(channel.stream).host]
+
     /** The broadcaster apps that open these links (VRT MAX, VTM GO, Play, DAZN). */
     private val APPS = mapOf(
         "www.vrt.be" to "be.vrt.vrtnu",

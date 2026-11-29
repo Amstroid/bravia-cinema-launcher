@@ -1,6 +1,7 @@
 package local.cinema.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.KeyEvent
@@ -15,7 +16,8 @@ import java.util.Locale
 
 /**
  * TV guide for the Flemish channels ([Channels.ALL]), from Telenet's online guide ([TvGuide]).
- * OK on any programme opens that channel's livestream in the broadcaster's app.
+ * OK on any programme opens that channel's livestream in the broadcaster's app; holding OK follows
+ * its series (or stops), for the New episodes row on the home screen ([Episodes]).
  */
 class GuideActivity : Activity() {
 
@@ -27,6 +29,7 @@ class GuideActivity : Activity() {
     private lateinit var hintText: TextView
     private var loaded = false
     private lateinit var channels: List<GuideChannel>
+    private lateinit var prefs: Prefs
 
     private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val day = SimpleDateFormat("EEE HH:mm", Locale.getDefault())
@@ -34,6 +37,7 @@ class GuideActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_guide)
+        prefs = Prefs(this)
         val font = ResourcesCompat.getFont(this, R.font.space_grotesk)
         channelText = findViewById(R.id.guideChannel)
         titleText = findViewById<TextView>(R.id.guideTitle).apply { typeface = font }
@@ -48,6 +52,7 @@ class GuideActivity : Activity() {
                 Toast.makeText(this, getString(R.string.cant_open, channel.name), Toast.LENGTH_SHORT).show()
             }
         }
+        grid.onHold = { _, programme -> followMenu(programme) }
         grid.emptyLabel = getString(R.string.guide_loading)
         channels = Channels.shown(this)
         val range = TvGuide.range(System.currentTimeMillis())
@@ -72,7 +77,9 @@ class GuideActivity : Activity() {
     private fun showInfo(channel: GuideChannel, programme: Programme?) {
         channelText.text = channel.name
         channelText.setTextColor(channel.color)
-        hintText.text = getString(R.string.guide_watch, channel.name)
+        hintText.text = getString(R.string.guide_watch, channel.name) + programme?.let {
+            "  ·  " + getString(if (Episodes.isFollowed(prefs, it.title)) R.string.guide_hold_unfollow else R.string.guide_hold_follow)
+        }.orEmpty()
         if (programme == null) {
             titleText.text = grid.emptyLabel
             whenText.text = ""
@@ -88,6 +95,39 @@ class GuideActivity : Activity() {
                 getString(R.string.guide_on_now, times, ((programme.end - now) / 60_000L).coerceAtLeast(1))
             else -> times
         }
+    }
+
+    /** Hold OK on a programme: follow its series for the New episodes row, or stop following it. */
+    private fun followMenu(programme: Programme) {
+        val title = programme.title
+        val following = Episodes.isFollowed(prefs, title)
+        val choice = getString(if (following) R.string.unfollow_series else R.string.follow_series)
+        AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
+            .setTitle(title)
+            .setItems(arrayOf(choice)) { _, _ -> if (following) unfollow(title) else follow(title) }
+            .show()
+    }
+
+    private fun follow(title: String) {
+        Episodes.follow(prefs, title)
+        // The first series followed: the New episodes row comes on the home screen, if there's room.
+        val rows = prefs.cwSources
+        val message = when {
+            Episodes.SOURCE in rows -> getString(R.string.following, title)
+            rows.size < 2 -> {
+                prefs.cwSources = rows + Episodes.SOURCE
+                getString(R.string.following_row_added, title)
+            }
+            else -> getString(R.string.following_no_room, title)
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        grid.refocus()
+    }
+
+    private fun unfollow(title: String) {
+        Episodes.unfollow(prefs, title)
+        Toast.makeText(this, getString(R.string.unfollowed, title), Toast.LENGTH_SHORT).show()
+        grid.refocus()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

@@ -29,6 +29,7 @@ data class CwItem(
     val deepLink: String,  // opens the item in its app: a plex:// link, or the app's own intent URI
     val resumeSeconds: Long, // where the link asks Plex to start
     val app: String = PlexClient.PLEX_PACKAGE, // the app the item comes from and opens in
+    val color: Int? = null, // without thumbUrl: the card shows the title on this colour (New episodes)
 )
 
 sealed class CwState {
