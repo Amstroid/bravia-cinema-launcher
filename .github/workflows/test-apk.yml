@@ -1,0 +1,25 @@
+# Builds a test APK ("Cinema test", package local.cinema.launcher.test) of this branch, to try
+# changes on the TV before they're in a Cinema release. Download it under Actions › the run › Artifacts.
+name: Test APK
+
+on:
+  push:
+    branches: [test-build]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cinema-test-apk
+          path: build/outputs/apk/debug/*.apk

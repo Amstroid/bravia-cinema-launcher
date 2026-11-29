@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test builds only (debug): a name of their own, next to the real Cinema. -->
+<resources>
+    <string name="app_name">Cinema test</string>
+    <string name="button_service_label">Cinema test: remote buttons</string>
+</resources>
