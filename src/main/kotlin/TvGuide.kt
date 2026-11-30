@@ -1,6 +1,7 @@
 package local.cinema.launcher
 
 import android.util.JsonReader
+import android.util.JsonToken
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,9 +17,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * One programme in the guide: times in epoch milliseconds. For a match, [title] is the teams and
- * [subtitle] the competition; otherwise [subtitle] is the episode's name, if known.
+ * [subtitle] the competition; otherwise [subtitle] is the episode's name, if known. [premiere]: Telenet
+ * marks it as a first airing; [id]: Telenet's programme id, which ends in the episode's number
+ * ("…EP066963110003"), used by [Episodes].
  */
-data class Programme(val start: Long, val end: Long, val title: String, val subtitle: String? = null)
+data class Programme(
+    val start: Long,
+    val end: Long,
+    val title: String,
+    val subtitle: String? = null,
+    val premiere: Boolean = false,
+    val id: String? = null,
+)
 
 /**
  * Reads Telenet's online TV guide (the one behind telenet.tv's TV gids), which needs no account.
@@ -67,7 +77,8 @@ object TvGuide {
         return guide
     }
 
-    private fun segment(start: Long, wanted: Set<String>): Map<String, List<Programme>> {
+    /** The 6-hour piece starting at [start] (a multiple of 6 hours, UTC), for the channels in [wanted]. */
+    fun segment(start: Long, wanted: Set<String>): Map<String, List<Programme>> {
         val name = SimpleDateFormat("yyyyMMddHHmmss", Locale.ROOT)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(start)
         return try {
@@ -129,6 +140,8 @@ object TvGuide {
             var title = ""
             var series: String? = null
             var match = false
+            var premiere = false
+            var id: String? = null
             json.beginObject()
             while (json.hasNext()) {
                 when (json.nextName()) {
@@ -137,12 +150,18 @@ object TvGuide {
                     "title" -> title = json.nextString()
                     "seriesName" -> series = json.nextString().takeIf { it.isNotBlank() }
                     "isSportsTeamEvent" -> match = json.nextBoolean()
+                    "premiere" -> if (json.peek() == JsonToken.BOOLEAN) premiere = json.nextBoolean() else json.skipValue()
+                    "id" -> if (json.peek() == JsonToken.STRING) id = json.nextString() else json.skipValue()
                     else -> json.skipValue()
                 }
             }
             json.endObject()
             if (end > start) {
-                list += if (match && series != null) Programme(start, end, series, title) else Programme(start, end, title, series)
+                list += if (match && series != null) {
+                    Programme(start, end, series, title)
+                } else {
+                    Programme(start, end, title, series, premiere, id)
+                }
             }
         }
         json.endArray()

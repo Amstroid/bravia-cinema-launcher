@@ -3,6 +3,7 @@
 A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from mockup A "Cinema":
 
 - **Continue watching** from your Plex server (or from Netflix, or a row for each), with the focused show's artwork filling the screen
+- **New episodes** of the series you follow from the TV guide, as one of those rows: what aired this week, reruns left out
 - **Your media apps in two rows of seven** (more rows scroll down; one row that scrolls sideways when there are two Continue watching rows): Plex, Netflix, YouTube, Disney+, TV Vlaanderen, VTM GO, VRT MAX, Play, Telenet TV, DAZN, Apple TV, Red Bull TV, YouTube Music and Live TV.
   The focused app fills the screen with its own artwork: what you were last watching in it, or the top of the rows
   it publishes for the TV home screen. Plex shows what you'd resume. Apps that publish no artwork (YouTube, DAZN,
@@ -32,6 +33,10 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
 | Home or Back | Back to the start of Continue watching |
 | Google Play button on the remote | Opens Plex, until you assign it to another app (once switched on, see below) |
 | A button you assigned | Opens its app |
+| Hold OK on a programme in the guide | **Follow this series** (or stop): its new episodes show up in the New episodes row (see below) |
+| OK on a New episodes tile | Opens the broadcaster's app (VRT MAX, VTM GO or Play), where the episode is |
+| Hold OK on a New episodes tile | **Seen** takes it off the row; or stop following the series |
+| Hold OK on the guide button (top bar) | Also: **Add a New episodes row**, move it on top, or remove it |
 
 The first time, the Continue watching row shows **Link Plex**. Press OK and enter the 4-character code at
 **plex.tv/link** on your phone or computer. The TV never sees your Plex password; the token it gets back
@@ -101,6 +106,22 @@ Ketnet Junior, Play Fictie, Play Actie, Play Crime, Play Reality, VTM Gold and V
   Ketnet Junior isn't in it.
 
 The channel list and its order are in `Channels.kt`.
+
+## New episodes
+
+Hold OK on a programme in the guide and pick **Follow this series**. The first series you follow adds a **New
+episodes** row to the home screen, below Continue watching (when two rows are already there, hold OK on the guide
+button in the top bar to put it in place of the second one).
+
+- The row shows the episodes of the series you follow that aired in the last week, newest first, with the episode,
+  channel and day; OK opens the broadcaster's app, where the episode is (searching for it there is up to you: the
+  apps have no links to an episode). Hold OK on a tile for **Seen**, which takes it off the row, or to stop following.
+- **Reruns stay out:** an airing counts when Telenet's guide marks it as a premiere. For a series Telenet never marks
+  premieres for, an episode number higher than any seen so far counts instead.
+- Same source as the guide (Telenet's online guide), which keeps at least the past week: Cinema searches that week once,
+  then only what aired since, at most every half hour, so episodes that aired while the TV was off for a few days still
+  show up. Only the guide's channels are searched, so a series of the same name on a Dutch channel doesn't count.
+- Only what is broadcast: a series that's only on streaming (VTM GO exclusives, Streamz) never shows up.
 
 ## Remote buttons that open an app
 
@@ -191,6 +212,7 @@ app in place: uninstall it first.
 | `src/main/kotlin/GuideActivity.kt` | The TV guide screen: the programme in focus on top, the grid below |
 | `src/main/kotlin/GuideView.kt` | The guide grid: channels, programmes on a time axis, the now line, D-pad navigation |
 | `src/main/kotlin/TvGuide.kt` | Loads the programmes from Telenet's online guide |
+| `src/main/kotlin/Episodes.kt` | Followed series and their new episodes of the last week, for the New episodes row |
 | `src/main/kotlin/Channels.kt` | The guide's channels, their guide ids and livestream links, and opening them in VRT MAX, VTM GO, Play or DAZN |
 | `src/main/kotlin/PlexWatch.kt` | Tells when Plex is ready for a resume link, from Plex's accessibility events |
 

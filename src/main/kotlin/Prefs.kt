@@ -3,7 +3,7 @@ package local.cinema.launcher
 import android.content.Context
 import java.util.UUID
 
-/** The launcher's private settings: Plex link, last working server, home-row order, remote buttons. */
+/** The launcher's private settings: Plex link, last working server, home-row order, remote buttons, followed series. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("cinema", Context.MODE_PRIVATE)
 
@@ -92,6 +92,34 @@ class Prefs(context: Context) {
                 .apply()
         }
 
+    /** Series followed from the TV guide (their titles there), for the New episodes row ([Episodes]). */
+    var followedSeries: Set<String>
+        get() = sp.getStringSet(KEY_FOLLOWED, null)?.toSet() ?: emptySet()
+        set(value) {
+            sp.edit().putStringSet(KEY_FOLLOWED, value).apply()
+        }
+
+    /** New episodes found so far, as [Episodes] stores them (JSON); null before the first look. */
+    var episodesJson: String?
+        get() = sp.getString(KEY_EPISODES, null)
+        set(value) {
+            sp.edit().putString(KEY_EPISODES, value).apply()
+        }
+
+    /** Up to when the guide was searched for new episodes (epoch ms); 0: search the whole week again. */
+    var episodesScannedUntil: Long
+        get() = sp.getLong(KEY_EPISODES_UNTIL, 0L)
+        set(value) {
+            sp.edit().putLong(KEY_EPISODES_UNTIL, value).apply()
+        }
+
+    /** New episodes taken off the row with "Seen" (their keys). */
+    var seenEpisodes: Set<String>
+        get() = sp.getStringSet(KEY_EPISODES_SEEN, null)?.toSet() ?: emptySet()
+        set(value) {
+            sp.edit().putStringSet(KEY_EPISODES_SEEN, value).apply()
+        }
+
     fun forgetPlex() {
         plexToken = null
         server = null
@@ -110,5 +138,9 @@ class Prefs(context: Context) {
         const val KEY_CW_SOURCES = "cwSources"
         const val KEY_BUTTONS = "buttonApps"
         const val KEY_BUTTONS_GUIDE = "buttonAppsGuide" // saved since the guide could be assigned
+        const val KEY_FOLLOWED = "followedSeries"
+        const val KEY_EPISODES = "newEpisodes"
+        const val KEY_EPISODES_UNTIL = "newEpisodesUntil"
+        const val KEY_EPISODES_SEEN = "newEpisodesSeen"
     }
 }

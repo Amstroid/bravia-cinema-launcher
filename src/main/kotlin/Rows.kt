@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import coil.dispose
 import coil.load
@@ -47,13 +48,18 @@ sealed class CwCard {
     /** [app]: the app the row comes from, for OPEN_SOURCE. */
     data class Action(val kind: Kind, val title: String, val message: String, val app: String? = null) : CwCard()
 
-    /** OPEN_SOURCE opens the app the row comes from; GRANT explains the missing permission. */
-    enum class Kind { LOADING, LINK, RETRY, OPEN_SOURCE, GRANT }
+    /**
+     * OPEN_SOURCE opens the app the row comes from; GRANT explains the missing permission; OPEN_GUIDE
+     * opens the TV guide (New episodes: follow a series there).
+     */
+    enum class Kind { LOADING, LINK, RETRY, OPEN_SOURCE, GRANT, OPEN_GUIDE }
 }
 
 class CwAdapter(
     private val onFocus: (CwCard) -> Unit,
     private val onClick: (CwCard) -> Unit,
+    /** Hold OK on a card; true if it did something (then the release doesn't click). */
+    private val onLongClick: (CwCard) -> Boolean = { false },
 ) : RecyclerView.Adapter<CwAdapter.Holder>() {
 
     init {
@@ -113,17 +119,29 @@ class CwAdapter(
         }
         resetFocusLook(holder.itemView, 1.08f)
         holder.itemView.setOnClickListener { onClick(card) }
+        holder.itemView.setOnLongClickListener { onLongClick(card) }
         when (card) {
             is CwCard.Item -> {
                 val item = card.item
-                holder.action.visibility = View.GONE
                 holder.badge.visibility = if (item.badge.isBlank()) View.GONE else View.VISIBLE // Netflix gives none
                 holder.badge.text = item.badge
                 holder.progress.visibility = if (item.progress > 0f) View.VISIBLE else View.GONE
                 holder.progress.progress = (item.progress * 1000).roundToInt()
-                holder.image.load(item.thumbUrl) {
-                    crossfade(true)
-                    size(400, 225)
+                val color = item.color
+                if (item.thumbUrl == null && color != null) {
+                    // No artwork (New episodes): the title on a darkened colour (the channel's).
+                    holder.image.dispose()
+                    holder.image.setImageDrawable(null)
+                    holder.image.setBackgroundColor(ColorUtils.blendARGB(color, Color.BLACK, 0.55f))
+                    holder.action.visibility = View.VISIBLE
+                    holder.action.text = item.title
+                } else {
+                    holder.image.background = null
+                    holder.action.visibility = View.GONE
+                    holder.image.load(item.thumbUrl) {
+                        crossfade(true)
+                        size(400, 225)
+                    }
                 }
                 holder.itemView.contentDescription =
                     listOf(item.title, item.subtitle, item.timeLeft).filter { it.isNotBlank() }.joinToString(", ")
@@ -131,6 +149,7 @@ class CwAdapter(
             is CwCard.Action -> {
                 holder.image.dispose()
                 holder.image.setImageDrawable(null)
+                holder.image.background = null
                 holder.badge.visibility = View.GONE
                 holder.progress.visibility = View.GONE
                 holder.action.visibility = View.VISIBLE
