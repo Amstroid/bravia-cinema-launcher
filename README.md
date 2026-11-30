@@ -16,9 +16,9 @@ VTM GO, Play). Everything else works on any Android TV.
 - Hold OK on any programme in the TV guide to **follow its series**. A **Following** row then shows each series'
   latest episode, with Telenet's still, season and episode. Reruns are left out.
 - OK opens the series' page in **VTM GO, VRT MAX or Play**, with the app's own "continue" button selected.
-- **VTM GO keeps the row up to date by itself:** stop partway and the card shows that episode's progress and time
-  left; watch to the end and it counts as seen. For Play and VRT MAX, which don't share what they play, hold OK on a
-  card and pick **Seen**.
+- **VTM GO and VRT MAX keep the row up to date by themselves:** stop partway and the card shows that episode's
+  progress and time left; watch to the end and it counts as seen. For Play, which doesn't share what it plays, hold
+  OK on a card and pick **Seen**.
 
 ### TV guide
 - A programme grid for VRT 1, VRT Canvas, VTM, VTM 2, Play, VTM 3, VTM 4, Ketnet, Ketnet Junior, the Play and VTM
@@ -66,7 +66,7 @@ and from a computer:
 
 ```powershell
 adb connect <TV-IP>:5555
-adb install -r cinema-launcher-1.16.apk
+adb install -r cinema-launcher-1.17.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link, app order, buttons and followed series stay.
@@ -92,12 +92,12 @@ Each one switches on a part of Cinema; without it, that part steps back graceful
 | App artwork, Continue watching from Netflix | `adb shell pm grant local.cinema.launcher android.permission.READ_TV_LISTINGS` |
 | Resuming Plex while Plex is on screen | `adb shell appops set local.cinema.launcher SYSTEM_ALERT_WINDOW allow` (Cinema never draws over other apps) |
 | Remote buttons, the Guide button, Program +/−, Home on Google TV | Settings > Device Preferences > Accessibility > **Cinema: remote buttons** |
-| VTM GO progress in the Following row | `adb shell cmd notification allow_listener local.cinema.launcher/local.cinema.launcher.SessionWatch` |
+| VTM GO and VRT MAX progress in the Following row | `adb shell cmd notification allow_listener local.cinema.launcher/local.cinema.launcher.SessionWatch` |
 
 What they see: **read TV listings** is the artwork and Watch Next items apps publish for the TV home screen. The
 **accessibility service** acts only on the buttons you assigned (every other key passes on unchanged) and notes
 which app a window belongs to; it doesn't read the screen. **Notification access** is how Android shows other apps'
-media sessions (what VTM GO plays and where); Cinema reads no notifications.
+media sessions (what VTM GO and VRT MAX play and where); Cinema reads no notifications.
 
 On Android 13 and newer the accessibility switch can be greyed out for apps installed outside the Play Store: allow
 it under the app's info ("Allow restricted settings").
@@ -118,7 +118,7 @@ To remove Cinema completely, go back first, then `adb uninstall local.cinema.lau
   progress or episode numbers, so its row shows Netflix's own artwork.
 - **TV guide and Following:** Telenet's online TV guide, which needs no account. It isn't an official interface, so it
   may stop working one day; the channels still open then. Only broadcast series can be followed, not streaming-only ones.
-- **VTM GO progress:** VTM GO's media session, while it plays.
+- **VTM GO and VRT MAX progress:** their media sessions, while they play (VRT MAX's ads are left out).
 
 ## Build
 
@@ -144,7 +144,7 @@ debug key, so a build from another PC can't update an installed copy in place: u
 | `TvArt.kt` | What apps publish for the TV home screen: artwork, Watch Next, Netflix's row |
 | `GuideActivity.kt`, `GuideView.kt`, `TvGuide.kt` | The TV guide screen, its grid, and loading Telenet's guide |
 | `Channels.kt` | The guide's channels, their livestream links, opening them, Program +/− |
-| `Episodes.kt`, `SessionWatch.kt` | Followed series and the Following row; what VTM GO plays |
+| `Episodes.kt`, `SessionWatch.kt` | Followed series and the Following row; what VTM GO and VRT MAX play |
 | `ButtonService.kt`, `RemoteButtons.kt` | Assigned remote buttons, the Guide button, Home on Google TV |
 | `Prefs.kt` | Cinema's settings on the TV |
 

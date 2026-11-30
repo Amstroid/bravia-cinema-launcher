@@ -111,6 +111,8 @@ object Episodes {
      * it counts as seen, like "Seen" in the card's menu. Anything else is ignored and not kept.
      */
     fun recordPlayback(prefs: Prefs, app: String, title: String, position: Long, duration: Long, now: Long = System.currentTimeMillis()) {
+        // VRT MAX plays its ads in the episode's session, under the episode's name: anything that short is one.
+        if (duration in 1 until EPISODE_MIN_MS) return
         val t = normal(title)
         val series = prefs.followedSeries.filter { name -> normal(name).let { t == it || t.startsWith("$it ") } }
             .maxByOrNull { it.length } ?: return
@@ -120,15 +122,21 @@ object Episodes {
         val all = readPlayback(prefs.playbackJson)
         val before = all[key]
         // Opening an episode shows its first seconds: that doesn't undo having watched it.
-        if (before != null && before.finished && normal(before.episode) == normal(episode) && position < duration * WATCHED) return
+        if (before != null && before.finished && before.duration >= EPISODE_MIN_MS &&
+            normal(before.episode) == normal(episode) && position < duration * WATCHED
+        ) return
         prefs.playbackJson = writePlayback(all + (key to Playback(series, episode, position, duration, now, app, finished)))
         if (finished && before?.finished != true) {
             Log.i(TAG, "watched to the end in $app: an episode of a followed series")
-            // The episode found in the guide with that name is seen.
+            // The episode found in the guide with that name is seen. Where the guide names episodes only by
+            // number ("Aflevering 6174", a daily soap) and the app only by title (VRT MAX), there's no telling which:
+            // the latest one aired is taken, as that's what "the most recent episode" in the app plays.
             val store = Store.read(prefs.episodesJson)
-            val seen = store.episodes.filter {
-                followedName(prefs.followedSeries, it.series)?.let(::normal) == key && normal(it.episode) == normal(episode)
-            }.map { it.key }
+            val ofSeries = store.episodes.filter { followedName(prefs.followedSeries, it.series)?.let(::normal) == key }
+            var seen = ofSeries.filter { normal(it.episode) == normal(episode) }.map { it.key }
+            if (seen.isEmpty() && ofSeries.isNotEmpty() && ofSeries.all { NUMBER_ONLY.matches(it.episode) }) {
+                seen = listOfNotNull(ofSeries.filter { it.start <= now }.maxByOrNull { it.start }?.key)
+            }
             if (seen.isNotEmpty()) prefs.seenEpisodes = prefs.seenEpisodes + seen
         } else if (before == null || before.position / 60_000 != position / 60_000) {
             Log.i(TAG, "playing in $app: an episode of a followed series, ${if (duration > 0) "${position * 100 / duration}%" else "${position / 60_000} min"}")
@@ -179,6 +187,8 @@ object Episodes {
 
     private const val WATCHED = 0.92 // this far into an episode it counts as watched…
     private const val CREDITS_MS = 2 * 60_000L // …or with this little left (the credits)
+    private const val EPISODE_MIN_MS = 3 * 60_000L // shorter: an ad (VRT MAX) or a trailer, not an episode
+    private val NUMBER_ONLY = Regex("(?i)(aflevering|episode)\\s*\\d+")
     private const val STARTED_MS = 60_000L // less than a minute in: not worth showing as "partway"
     private const val PLAYING_KEPT_MS = 30 * 24 * 3_600_000L
 
