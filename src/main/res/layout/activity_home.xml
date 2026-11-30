@@ -84,12 +84,6 @@
             android:src="@drawable/ic_apps" />
 
         <ImageButton
-            android:id="@+id/btnEditRow"
-            style="@style/TopButton"
-            android:contentDescription="@string/edit_row"
-            android:src="@drawable/ic_edit" />
-
-        <ImageButton
             android:id="@+id/btnSettings"
             style="@style/TopButton"
             android:contentDescription="@string/settings"
