@@ -1,10 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The focused tile: a white ring with a dark line just inside it, so it also shows on tiles with
+     a white banner (YouTube, Netflix). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <shape android:shape="rectangle">
-            <corners android:radius="7dp" />
-            <stroke android:width="2dp" android:color="#FFFFFFFF" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="7dp" />
+                    <stroke android:width="2dp" android:color="#FFFFFFFF" />
+                </shape>
+            </item>
+            <item
+                android:bottom="2dp"
+                android:left="2dp"
+                android:right="2dp"
+                android:top="2dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="5dp" />
+                    <stroke android:width="1.5dp" android:color="#FF08090C" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item>
         <color android:color="@android:color/transparent" />
