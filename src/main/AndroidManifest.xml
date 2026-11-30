@@ -99,5 +99,18 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/button_service" />
         </service>
+
+        <!-- Follows what VTM GO plays (its media session), for the Following row. Android shows other
+             apps' media sessions only to a notification listener; it reads no notifications. Switched
+             on over adb (README). -->
+        <service
+            android:name=".SessionWatch"
+            android:exported="true"
+            android:label="@string/session_watch_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

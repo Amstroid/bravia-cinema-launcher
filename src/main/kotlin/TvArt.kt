@@ -125,6 +125,22 @@ class TvArt(private val context: Context) {
         return items
     }
 
+    /**
+     * The link [pkg] published for the TV home screen for a title that [matches] (in Watch Next or
+     * its own rows), e.g. VTM GO's link to a series' page; null if there's none.
+     */
+    fun link(pkg: String, matches: (String) -> Boolean): String? {
+        if (context.checkSelfPermission(READ_TV_LISTINGS) != PackageManager.PERMISSION_GRANTED) return null
+        var found: String? = null
+        for (table in listOf(WATCH_NEXT, PREVIEW_PROGRAMS)) {
+            query(table, arrayOf(PACKAGE, TITLE, INTENT_URI)) { c ->
+                if (found == null && c.str(PACKAGE) == pkg && c.str(TITLE)?.let(matches) == true) found = c.str(INTENT_URI)
+            }
+            if (found != null) break
+        }
+        return found
+    }
+
     /** A Continue watching card from a Watch Next or row item of [pkg]; null without a title or link. */
     private fun cardOf(c: Cursor, pkg: String, key: String): CwItem? {
         val link = c.str(INTENT_URI) ?: return null

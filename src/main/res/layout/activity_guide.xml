@@ -23,6 +23,14 @@
             android:textColor="@color/text_soft"
             android:textSize="15sp" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="16dp"
+            android:text="@string/guide_days_hint"
+            android:textColor="@color/hint"
+            android:textSize="12sp" />
+
         <TextClock
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -68,6 +76,9 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:layout_marginEnd="16dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:textColor="@color/text_soft"
                 android:textSize="13sp" />
 

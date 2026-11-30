@@ -3,7 +3,7 @@
 A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from mockup A "Cinema":
 
 - **Continue watching** from your Plex server (or from Netflix, or a row for each), with the focused show's artwork filling the screen
-- **New episodes** of the series you follow from the TV guide, as one of those rows: what aired this week, reruns left out
+- **Following**: the series you follow from the TV guide, as one of those rows: each one's latest episode, opening its page in VTM GO, VRT MAX or Play
 - **Your media apps in two rows of seven** (more rows scroll down; one row that scrolls sideways when there are two Continue watching rows): Plex, Netflix, YouTube, Disney+, TV Vlaanderen, VTM GO, VRT MAX, Play, Telenet TV, DAZN, Apple TV, Red Bull TV, YouTube Music and Live TV.
   The focused app fills the screen with its own artwork: what you were last watching in it, or the top of the rows
   it publishes for the TV home screen. Plex shows what you'd resume. Apps that publish no artwork (YouTube, DAZN,
@@ -33,10 +33,10 @@ A custom Android TV launcher for the BRAVIA 4K UR3 (Android TV 10), built from m
 | Home or Back | Back to the start of Continue watching |
 | Google Play button on the remote | Opens Plex, until you assign it to another app (once switched on, see below) |
 | A button you assigned | Opens its app |
-| Hold OK on a programme in the guide | **Follow this series** (or stop): its new episodes show up in the New episodes row (see below) |
-| OK on a New episodes tile | Opens the broadcaster's app (VRT MAX, VTM GO or Play), where the episode is |
-| Hold OK on a New episodes tile | **Seen** takes it off the row; or stop following the series |
-| Hold OK on the guide button (top bar) | Also: **Add a New episodes row**, move it on top, or remove it |
+| Hold OK on a programme in the guide | **Follow this series** (or stop): its latest episode shows up in the Following row (see below) |
+| OK on a Following card | Opens the series' page in VTM GO, VRT MAX or Play, its continue button selected |
+| Hold OK on a Following card | **Seen** hides it until the next episode; or stop following the series |
+| Hold OK on the guide button (top bar) | Also: **Add the Following row**, move it on top, or remove it |
 
 The first time, the Continue watching row shows **Link Plex**. Press OK and enter the 4-character code at
 **plex.tv/link** on your phone or computer. The TV never sees your Plex password; the token it gets back
@@ -51,7 +51,7 @@ Download the newest `cinema-launcher-<version>.apk` from the [Releases page](htt
 "Build" seven times) and USB or network debugging in Developer options, connect with `adb connect <TV-IP>:5555`, then:
 
 ```powershell
-adb install -r cinema-launcher-1.14.apk
+adb install -r cinema-launcher-1.15.apk
 ```
 
 A newer version installs the same way, over the old one; your Plex link and app order stay.
@@ -89,6 +89,11 @@ Ketnet Junior, Play Fictie, Play Actie, Play Crime, Play Reality, VTM Gold and V
 
 - **Up/Down** change channel, **Left/Right** step through its programmes (and further in time), **Channel +/−** jump a
   screen of channels. The programme in focus is shown large on top.
+- **A week back and a week ahead**, any time of day: **⏪ ⏩** (or ⏮ ⏭) jump a day, **⏯** back to now. The heading says
+  which day you're on, and the time axis shows the day at midnight. The guide is loaded in 6-hour pieces as you browse
+  ("Loading the guide…" until a piece is in).
+- Programmes of a series you follow have an orange dot, also next week; hold OK on any programme, also a future one,
+  to follow its series.
 - **OK** opens that channel's livestream in the broadcaster's app: **VRT MAX**, **VTM GO** or **Play**, which have to be
   installed (and signed in, where the app asks for it). Without the app, the link opens in the browser.
 - **Program +/−** while you watch a channel opened from the guide: the next or previous channel in the guide's order
@@ -107,15 +112,30 @@ Ketnet Junior, Play Fictie, Play Actie, Play Crime, Play Reality, VTM Gold and V
 
 The channel list and its order are in `Channels.kt`.
 
-## New episodes
+## Following series
 
-Hold OK on a programme in the guide and pick **Follow this series**. The first series you follow adds a **New
-episodes** row to the home screen, below Continue watching (when two rows are already there, hold OK on the guide
+Hold OK on a programme in the guide and pick **Follow this series**. The first series you follow adds a
+**Following** row to the home screen, below Continue watching (when two rows are already there, hold OK on the guide
 button in the top bar to put it in place of the second one).
 
-- The row shows the episodes of the series you follow that aired in the last week, newest first, with the episode,
-  channel and day; OK opens the broadcaster's app, where the episode is (searching for it there is up to you: the
-  apps have no links to an episode). Hold OK on a tile for **Seen**, which takes it off the row, or to stop following.
+- One card per series: its latest episode, on Telenet's still of it, with season and episode (S2 · E5), channel and
+  day. It stays until you mark it seen or a newer episode airs.
+- **OK opens the series' page in its app** (VTM GO, VRT MAX or Play), where the app's own "continue" button
+  ("Kijk verder", "KIJK") is already selected: one more OK and you're back where you were. Cinema can't show
+  that progress itself: these apps don't share it with Android (no Watch Next, unlike Netflix or Plex). VTM GO's link
+  to a series comes from its own rows on the TV home screen (remembered once seen); without one, VTM GO opens at its
+  start. Play and VRT MAX take the series' web address.
+- **VTM GO keeps it up to date by itself:** VTM GO says what it plays in its media session (the series, the episode
+  and where it is), so Cinema sees it. Stop partway and the card shows that episode with its progress bar and time
+  left, as Plex does; watch it to the end and it counts as seen. Play has no media session, so for Play series (and
+  VRT MAX, unless it has one) hold OK on a card for **Seen** (hidden until the next episode). That menu also stops
+  following.
+- This needs Cinema's "notification access", which Android requires to see other apps' media sessions (Cinema
+  reads no notifications). Switch it on once:
+
+  ```
+  adb shell cmd notification allow_listener local.cinema.launcher/local.cinema.launcher.SessionWatch
+  ```
 - **Reruns stay out:** an airing counts when Telenet's guide marks it as a premiere. For a series Telenet never marks
   premieres for, an episode number higher than any seen so far counts instead.
 - Same source as the guide (Telenet's online guide), which keeps at least the past week: Cinema searches that week once,
@@ -212,7 +232,8 @@ app in place: uninstall it first.
 | `src/main/kotlin/GuideActivity.kt` | The TV guide screen: the programme in focus on top, the grid below |
 | `src/main/kotlin/GuideView.kt` | The guide grid: channels, programmes on a time axis, the now line, D-pad navigation |
 | `src/main/kotlin/TvGuide.kt` | Loads the programmes from Telenet's online guide |
-| `src/main/kotlin/Episodes.kt` | Followed series and their new episodes of the last week, for the New episodes row |
+| `src/main/kotlin/SessionWatch.kt` | Follows what VTM GO plays (its media session), for progress and "seen" in the Following row |
+| `src/main/kotlin/Episodes.kt` | Followed series, their latest episode and their page in the broadcaster's app, for the Following row |
 | `src/main/kotlin/Channels.kt` | The guide's channels, their guide ids and livestream links, and opening them in VRT MAX, VTM GO, Play or DAZN |
 | `src/main/kotlin/PlexWatch.kt` | Tells when Plex is ready for a resume link, from Plex's accessibility events |
 

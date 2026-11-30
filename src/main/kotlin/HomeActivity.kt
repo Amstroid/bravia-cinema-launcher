@@ -114,7 +114,7 @@ class HomeActivity : Activity() {
     private var orderBeforeMove: List<AppEntry> = emptyList()
     private var buttonPrompt: AlertDialog? = null // "press the button for this app", while open
     private val bannerBackdrops = HashMap<String, Drawable>() // 1280x720 each; only apps without artwork use them
-    private val shownEpisodes = HashMap<String, NewEpisode>() // New episodes cards by ratingKey, for hold OK
+    private val shownEpisodes = HashMap<String, NewEpisode>() // Following cards by ratingKey, for hold OK
 
     private val packageChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -292,7 +292,7 @@ class HomeActivity : Activity() {
 
     /**
      * What the Continue watching rows come from, top row first: the user's pick (Plex, Netflix,
-     * New episodes, or two of them), Plex if those are gone.
+     * Following, or two of them), Plex if those are gone.
      */
     private fun cwSources(): List<String> =
         prefs.cwSources.filter { it in CW_SOURCES && (it == Episodes.SOURCE || isInstalled(it)) }.distinct().take(2)
@@ -313,7 +313,7 @@ class HomeActivity : Activity() {
         },
     )
 
-    /** A row's heading: "Continue watching · from Plex", or "New episodes · from the TV guide". */
+    /** A row's heading: "Continue watching · from Plex", or "Following · from the TV guide". */
     private fun labelRow(label: TextView, source: TextView, pkg: String) {
         val episodes = pkg == Episodes.SOURCE
         label.setText(if (episodes) R.string.new_episodes else R.string.continue_watching)
@@ -358,35 +358,60 @@ class HomeActivity : Activity() {
         }
     }
 
-    /** The New episodes row: the followed series' episodes of the last week ([Episodes]). */
+    /**
+     * The Following row: one card per followed series, its latest episode ([Episodes]), on Telenet's
+     * still of it. OK opens the series' page in its app, which knows how far you are.
+     */
     private suspend fun episodeCards(): List<CwCard> {
         if (prefs.followedSeries.isEmpty()) {
             return listOf(action(CwCard.Kind.OPEN_GUIDE, R.string.episodes_follow_title, getString(R.string.episodes_follow_message)))
         }
-        val episodes = Episodes.load(prefs) // its own thread for the guide; reads prefs here
+        val cards = Episodes.cards(prefs) // its own thread for the guide; reads prefs here
             ?: return listOf(action(CwCard.Kind.RETRY, R.string.guide_failed, getString(R.string.episodes_failed_message)))
+        val episodes = cards.map { it.latest }
         if (episodes.isEmpty()) {
             return listOf(action(CwCard.Kind.OPEN_GUIDE, R.string.episodes_none_title, getString(R.string.episodes_none_message)))
         }
         val day = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
         val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
-        return episodes.map { episode ->
-            val channel = Channels.ALL.firstOrNull { it.guideId == episode.channelId }
+        val channels = episodes.associate { e -> e.key to Channels.ALL.firstOrNull { it.guideId == e.channelId } }
+        val pages = withContext(Dispatchers.IO) {
+            episodes.associate { e -> e.key to Episodes.seriesPage(this@HomeActivity, prefs, e.series, channels[e.key]?.let(Channels::appFor)) }
+        }
+        return cards.map { card ->
+            val episode = card.latest
+            val playing = card.playing
+            val channel = channels[episode.key]
             val aired = if (DateUtils.isToday(episode.start)) clock.format(episode.start) else day.format(episode.start)
-            val meta = listOf(episode.episode, channel?.name, aired).filter { !it.isNullOrBlank() }.joinToString(" · ")
+            // Partway through the latest episode, or an older one (then only its name is known).
+            val current = playing == null || Episodes.isOf(playing, episode)
+            val numbered = when {
+                !current -> null
+                episode.season != null && episode.number != null -> "S${episode.season} · E${episode.number}"
+                episode.number != null -> "E${episode.number}"
+                else -> null
+            }
+            // "Aflevering 6" says no more than E6: only a real name is worth showing.
+            val name = (if (current) episode.episode else playing!!.episode).takeUnless { it.isBlank() || EPISODE_NUMBER.matches(it) }
+            val meta = if (playing != null) {
+                listOf(numbered, name, channel?.name).filter { !it.isNullOrBlank() }.joinToString(" · ")
+            } else {
+                listOf(numbered ?: episode.episode, name.takeIf { numbered != null }, channel?.name, aired)
+                    .filter { !it.isNullOrBlank() }.joinToString(" · ")
+            }
             val key = EPISODE_KEY + episode.key
             shownEpisodes[key] = episode
             CwCard.Item(
                 CwItem(
                     ratingKey = key,
                     title = episode.series,
-                    badge = episode.episode,
+                    badge = numbered ?: (if (playing != null) "" else episode.episode),
                     subtitle = meta,
-                    progress = 0f,
-                    timeLeft = "",
-                    thumbUrl = null,
-                    artUrl = null,
-                    deepLink = "", // opens the broadcaster's app (openInApp)
+                    progress = playing?.takeIf { it.duration > 0 }?.let { (it.position.toFloat() / it.duration).coerceIn(0f, 1f) } ?: 0f,
+                    timeLeft = playing?.let { timeLeftText(it.duration, it.position) }.orEmpty(),
+                    thumbUrl = episode.id?.let { TvGuide.image(it, 480, 270) },
+                    artUrl = episode.id?.let { TvGuide.image(it, 1280, 720) },
+                    deepLink = pages[episode.key].orEmpty(), // the series' page in its app (openSeries)
                     resumeSeconds = 0,
                     app = channel?.let(Channels::appFor).orEmpty(),
                     color = channel?.color ?: getColor(R.color.accent),
@@ -395,7 +420,14 @@ class HomeActivity : Activity() {
         }
     }
 
-    /** Hold OK on a card: for a New episodes card, "Seen" or stop following its series. */
+    /** A Following card: the series' page in its app; without one, the app; without an app, the guide. */
+    private fun openSeries(item: CwItem) {
+        if (item.app.isBlank()) return openGuide()
+        if (item.deepLink.isNotBlank() && Channels.openPage(this, item.deepLink, item.app, item.title)) return
+        launchPackage(item.app)
+    }
+
+    /** Hold OK on a card: for a Following card, "Seen" or stop following its series. */
     private fun holdCard(card: CwCard): Boolean {
         val episode = (card as? CwCard.Item)?.item?.ratingKey?.let { shownEpisodes[it] } ?: return false
         val choices: List<Pair<String, () -> Unit>> = listOf(
@@ -412,7 +444,7 @@ class HomeActivity : Activity() {
         return true
     }
 
-    /** Hold OK on the guide button: put the New episodes row on the home screen, move it or take it off. */
+    /** Hold OK on the guide button: put the Following row on the home screen, move it or take it off. */
     private fun episodesRowChoices(): List<Pair<String, () -> Unit>> {
         val sources = cwSources()
         val episodes = Episodes.SOURCE
@@ -694,7 +726,11 @@ class HomeActivity : Activity() {
 
     private fun openCard(card: CwCard) {
         when (card) {
-            is CwCard.Item -> if (card.item.app == PlexClient.PLEX_PACKAGE) openInPlex(card.item) else openInApp(card.item)
+            is CwCard.Item -> when {
+                card.item.ratingKey.startsWith(EPISODE_KEY) -> openSeries(card.item)
+                card.item.app == PlexClient.PLEX_PACKAGE -> openInPlex(card.item)
+                else -> openInApp(card.item)
+            }
             is CwCard.Action -> when (card.kind) {
                 CwCard.Kind.LINK -> startActivity(Intent(this, PlexLinkActivity::class.java))
                 CwCard.Kind.RETRY -> {
@@ -713,10 +749,6 @@ class HomeActivity : Activity() {
      * which resumes it there. The link may only open that same app; if it fails, the app opens.
      */
     private fun openInApp(item: CwItem) {
-        if (item.deepLink.isBlank()) { // New episodes: the broadcaster's app, or the guide if it's unknown
-            if (item.app.isBlank()) openGuide() else launchPackage(item.app)
-            return
-        }
         val intent = try {
             Intent.parseUri(item.deepLink, Intent.URI_INTENT_SCHEME)
         } catch (e: Exception) {
@@ -1103,6 +1135,7 @@ class HomeActivity : Activity() {
         private const val LIVE_TV_PACKAGE = "com.sony.dtv.tvx"
         private const val NETFLIX_PACKAGE = "com.netflix.ninja"
         private val CW_SOURCES = setOf(PlexClient.PLEX_PACKAGE, NETFLIX_PACKAGE, Episodes.SOURCE) // what can feed a row
-        private const val EPISODE_KEY = "episode:" // ratingKey prefix of New episodes cards
+        private const val EPISODE_KEY = "episode:" // ratingKey prefix of Following cards
+        private val EPISODE_NUMBER = Regex("(?i)(aflevering|episode)\\s*\\d+") // an episode "name" that's only its number
     }
 }

@@ -92,7 +92,7 @@ class Prefs(context: Context) {
                 .apply()
         }
 
-    /** Series followed from the TV guide (their titles there), for the New episodes row ([Episodes]). */
+    /** Series followed from the TV guide (their titles there), for the Following row ([Episodes]). */
     var followedSeries: Set<String>
         get() = sp.getStringSet(KEY_FOLLOWED, null)?.toSet() ?: emptySet()
         set(value) {
@@ -111,6 +111,20 @@ class Prefs(context: Context) {
         get() = sp.getLong(KEY_EPISODES_UNTIL, 0L)
         set(value) {
             sp.edit().putLong(KEY_EPISODES_UNTIL, value).apply()
+        }
+
+    /** Where you are in the followed series, per series, as [Episodes] keeps it (JSON). */
+    var playbackJson: String?
+        get() = sp.getString(KEY_PLAYBACK, null)
+        set(value) {
+            sp.edit().putString(KEY_PLAYBACK, value).apply()
+        }
+
+    /** Series pages found in the broadcaster apps (VTM GO), as "normalised name\tlink". */
+    var seriesPages: Set<String>
+        get() = sp.getStringSet(KEY_SERIES_PAGES, null)?.toSet() ?: emptySet()
+        set(value) {
+            sp.edit().putStringSet(KEY_SERIES_PAGES, value).apply()
         }
 
     /** New episodes taken off the row with "Seen" (their keys). */
@@ -142,5 +156,7 @@ class Prefs(context: Context) {
         const val KEY_EPISODES = "newEpisodes"
         const val KEY_EPISODES_UNTIL = "newEpisodesUntil"
         const val KEY_EPISODES_SEEN = "newEpisodesSeen"
+        const val KEY_SERIES_PAGES = "seriesPages"
+        const val KEY_PLAYBACK = "seriesPlayback"
     }
 }

@@ -8,6 +8,7 @@ import android.view.KeyEvent
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.res.ResourcesCompat
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -17,7 +18,8 @@ import java.util.Locale
 /**
  * TV guide for the Flemish channels ([Channels.ALL]), from Telenet's online guide ([TvGuide]).
  * OK on any programme opens that channel's livestream in the broadcaster's app; holding OK follows
- * its series (or stops), for the New episodes row on the home screen ([Episodes]).
+ * its series (or stops), for the Following row on the home screen ([Episodes]). Browsable from a week
+ * back to a week ahead ([TvGuide.span]), loaded in pieces as it's browsed.
  */
 class GuideActivity : Activity() {
 
@@ -27,12 +29,17 @@ class GuideActivity : Activity() {
     private lateinit var titleText: TextView
     private lateinit var whenText: TextView
     private lateinit var hintText: TextView
+    private lateinit var headingText: TextView
+    private var loading: Job? = null
+    private var pending: Pair<Long, Long>? = null
+    private lateinit var span: LongRange
     private var loaded = false
     private lateinit var channels: List<GuideChannel>
     private lateinit var prefs: Prefs
 
     private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val day = SimpleDateFormat("EEE HH:mm", Locale.getDefault())
+    private val day = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
+    private val heading = SimpleDateFormat("EEEE d MMMM", Locale.getDefault())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,7 +50,7 @@ class GuideActivity : Activity() {
         titleText = findViewById<TextView>(R.id.guideTitle).apply { typeface = font }
         whenText = findViewById(R.id.guideWhen)
         hintText = findViewById(R.id.guideHint)
-        findViewById<TextView>(R.id.guideHeading).typeface = font
+        headingText = findViewById<TextView>(R.id.guideHeading).apply { typeface = font }
 
         grid = findViewById(R.id.guideGrid)
         grid.onFocus = ::showInfo
@@ -53,10 +60,14 @@ class GuideActivity : Activity() {
             }
         }
         grid.onHold = { _, programme -> followMenu(programme) }
+        grid.onNeed = ::loadMore
+        grid.onDay = ::showDay
+        grid.followed = { Episodes.isFollowed(prefs, it) }
         grid.emptyLabel = getString(R.string.guide_loading)
+        grid.loadingLabel = getString(R.string.guide_loading)
         channels = Channels.shown(this)
-        val range = TvGuide.range(System.currentTimeMillis())
-        grid.show(channels, emptyMap(), range.first, range.last + 1)
+        span = TvGuide.span(System.currentTimeMillis())
+        grid.show(channels, emptyMap(), span.first, span.last + 1, TvGuide.loaded())
         grid.requestFocus()
     }
 
@@ -66,12 +77,36 @@ class GuideActivity : Activity() {
         scope.launch {
             val now = System.currentTimeMillis()
             val guide = TvGuide.load(now)
-            val range = TvGuide.range(now)
             val empty = guide.values.all { it.isEmpty() }
             grid.emptyLabel = getString(if (empty) R.string.guide_failed else R.string.guide_no_programmes)
-            if (!empty || !loaded) grid.show(channels, guide, range.first, range.last + 1)
+            if (!empty || !loaded) grid.show(channels, guide, span.first, span.last + 1, TvGuide.loaded())
             loaded = true
         }
+    }
+
+    /** The guide was browsed to a part that isn't loaded: load it (one load at a time, the latest wish next). */
+    private fun loadMore(from: Long, until: Long) {
+        if (loading?.isActive == true) {
+            pending = from to until
+            return
+        }
+        loading = scope.launch {
+            val guide = TvGuide.load(from, until)
+            val loadedNow = TvGuide.loaded()
+            val failed = loadedNow.none { from >= it.first && until <= it.last + 1 }
+            grid.loadingLabel = getString(if (failed) R.string.guide_failed else R.string.guide_loading)
+            grid.show(channels, guide, span.first, span.last + 1, loadedNow)
+            // This load is done: the latest wish (if any) is next.
+            val next = pending
+            pending = null
+            loading = null
+            if (next != null && !failed) loadMore(next.first, next.second)
+        }
+    }
+
+    /** The heading says which day the guide shows: "TV guide · Tuesday 1 December", or just "TV guide" today. */
+    private fun showDay(time: Long) {
+        headingText.text = if (DateUtils.isToday(time)) getString(R.string.guide) else getString(R.string.guide_on_day, heading.format(time))
     }
 
     private fun showInfo(channel: GuideChannel, programme: Programme?) {
@@ -81,23 +116,21 @@ class GuideActivity : Activity() {
             "  ·  " + getString(if (Episodes.isFollowed(prefs, it.title)) R.string.guide_hold_unfollow else R.string.guide_hold_follow)
         }.orEmpty()
         if (programme == null) {
-            titleText.text = grid.emptyLabel
+            titleText.text = grid.labelHere()
             whenText.text = ""
             return
         }
         titleText.text = programme.title
         val now = System.currentTimeMillis()
         val format = if (DateUtils.isToday(programme.start)) clock else day
-        val times = "${format.format(programme.start)} – ${clock.format(programme.end)}" +
+        // Times and "on now" first: a long episode description is cut off at the end of the line.
+        val times = "${format.format(programme.start)} – ${clock.format(programme.end)}"
+        val onNow = programme.start <= now && now < programme.end
+        whenText.text = (if (onNow) getString(R.string.guide_on_now, times, ((programme.end - now) / 60_000L).coerceAtLeast(1)) else times) +
             programme.subtitle?.let { " · $it" }.orEmpty()
-        whenText.text = when {
-            programme.start <= now && now < programme.end ->
-                getString(R.string.guide_on_now, times, ((programme.end - now) / 60_000L).coerceAtLeast(1))
-            else -> times
-        }
     }
 
-    /** Hold OK on a programme: follow its series for the New episodes row, or stop following it. */
+    /** Hold OK on a programme: follow its series for the Following row, or stop following it. */
     private fun followMenu(programme: Programme) {
         val title = programme.title
         val following = Episodes.isFollowed(prefs, title)
@@ -110,7 +143,7 @@ class GuideActivity : Activity() {
 
     private fun follow(title: String) {
         Episodes.follow(prefs, title)
-        // The first series followed: the New episodes row comes on the home screen, if there's room.
+        // The first series followed: the Following row comes on the home screen, if there's room.
         val rows = prefs.cwSources
         val message = when {
             Episodes.SOURCE in rows -> getString(R.string.following, title)

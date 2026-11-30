@@ -1,5 +1,6 @@
 package local.cinema.launcher
 
+import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -12,19 +13,50 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 
-/** A new episode of a followed series: aired on [channelId] (Telenet's id) at [start] (epoch ms). */
+/**
+ * Where you are in an episode of a followed series, from the app's media session ([SessionWatch]):
+ * [episode] is the episode's name as the app gives it, [position] and [duration] in ms (duration 0:
+ * unknown), [at] when it was last seen playing (epoch ms), [finished] when watched (nearly) to the end.
+ */
+data class Playback(
+    val series: String,
+    val episode: String,
+    val position: Long,
+    val duration: Long,
+    val at: Long,
+    val app: String,
+    val finished: Boolean,
+)
+
+/** A Following card: the series' [latest] episode (for its still and channel), and [playing], an episode you're partway through. */
+data class SeriesCard(val latest: NewEpisode, val playing: Playback?)
+
+/**
+ * A new episode of a followed series: aired on [channelId] (Telenet's id) at [start] (epoch ms).
+ * [id]: Telenet's programme id (for its details and still); [season] and [number] from those details
+ * once looked up ([detailed]).
+ */
 data class NewEpisode(
     val key: String,
     val series: String,
     val episode: String,
     val start: Long,
     val channelId: String,
+    val id: String? = null,
+    val season: Int? = null,
+    val number: Int? = null,
+    val detailed: Boolean = false,
 )
 
 /**
- * The New episodes row: series followed from the TV guide (hold OK on a programme there), and the
- * episodes of them that aired in the last week, from Telenet's online guide ([TvGuide]), which keeps
- * at least that week (the guide screen itself loads only 6 hours back).
+ * The Following row: series followed from the TV guide (hold OK on a programme there), one card each
+ * for the latest episode that aired, from Telenet's online guide ([TvGuide]), which keeps at least the
+ * past week (the guide screen itself loads only 6 hours back). A series' latest episode is kept
+ * until it's marked seen or a newer one airs, also after that week. The broadcaster apps don't
+ * publish no Watch Next, so a card opens the series' page in its app ([seriesPage]), where the app
+ * continues it. VTM GO does say what it plays in its media session ([SessionWatch]): with that, an
+ * episode watched to the end counts as seen by itself, and one you stopped partway shows on the card
+ * with its progress, as Plex does ([recordPlayback], [cards]).
  *
  * An airing counts as new when Telenet marks it as a premiere. For a series Telenet never marks
  * premieres for, an episode number higher than any seen so far counts instead. Either way reruns stay
@@ -34,7 +66,7 @@ data class NewEpisode(
  * doesn't count.
  */
 object Episodes {
-    /** The New episodes row's id among the Continue watching sources (not a package). */
+    /** The Following row's id among the Continue watching sources (not a package). */
     const val SOURCE = "cinema:episodes"
 
     private const val TAG = "CinemaEpisodes"
@@ -63,23 +95,108 @@ object Episodes {
         prefs.followedSeries = prefs.followedSeries - name
     }
 
-    /** Takes [episode] off the row. */
+    /** Takes [episode] off the row, with anything you were partway through in its series. */
     fun markSeen(prefs: Prefs, episode: NewEpisode) {
         prefs.seenEpisodes = prefs.seenEpisodes + episode.key
+        val series = followedName(prefs.followedSeries, episode.series)?.let(::normal) ?: return
+        val playback = readPlayback(prefs.playbackJson)
+        if (series in playback) prefs.playbackJson = writePlayback(playback - series)
     }
+
+    // ---- playback in the apps ----
+
+    /**
+     * [app] is playing [title] at [position] of [duration] (ms): when it's an episode of a followed
+     * series ("Series name - Episode name"), keep where you are in it; watched to the end,
+     * it counts as seen, like "Seen" in the card's menu. Anything else is ignored and not kept.
+     */
+    fun recordPlayback(prefs: Prefs, app: String, title: String, position: Long, duration: Long, now: Long = System.currentTimeMillis()) {
+        val t = normal(title)
+        val series = prefs.followedSeries.filter { name -> normal(name).let { t == it || t.startsWith("$it ") } }
+            .maxByOrNull { it.length } ?: return
+        val episode = title.trim().drop(series.length).trimStart(' ', '-', ':', '–', '|', '·').trim()
+        val finished = duration > 0 && (position >= duration * WATCHED || duration - position <= CREDITS_MS)
+        val key = normal(series)
+        val all = readPlayback(prefs.playbackJson)
+        val before = all[key]
+        // Opening an episode shows its first seconds: that doesn't undo having watched it.
+        if (before != null && before.finished && normal(before.episode) == normal(episode) && position < duration * WATCHED) return
+        prefs.playbackJson = writePlayback(all + (key to Playback(series, episode, position, duration, now, app, finished)))
+        if (finished && before?.finished != true) {
+            Log.i(TAG, "watched to the end in $app: an episode of a followed series")
+            // The episode found in the guide with that name is seen.
+            val store = Store.read(prefs.episodesJson)
+            val seen = store.episodes.filter {
+                followedName(prefs.followedSeries, it.series)?.let(::normal) == key && normal(it.episode) == normal(episode)
+            }.map { it.key }
+            if (seen.isNotEmpty()) prefs.seenEpisodes = prefs.seenEpisodes + seen
+        } else if (before == null || before.position / 60_000 != position / 60_000) {
+            Log.i(TAG, "playing in $app: an episode of a followed series, ${if (duration > 0) "${position * 100 / duration}%" else "${position / 60_000} min"}")
+        }
+    }
+
+    /**
+     * The Following row: per followed series the episode you're partway through (from the app's media
+     * session, up to a month), or else its latest episode unless that's seen; most recent first.
+     * Null when the guide couldn't be reached and nothing was found before.
+     */
+    suspend fun cards(prefs: Prefs, now: Long = System.currentTimeMillis()): List<SeriesCard>? {
+        val latest = load(prefs, now) ?: return null
+        val seen = prefs.seenEpisodes
+        val playback = readPlayback(prefs.playbackJson)
+        return latest.mapNotNull { episode ->
+            val key = followedName(prefs.followedSeries, episode.series)?.let(::normal)
+            val playing = playback[key]?.takeIf { !it.finished && it.position >= STARTED_MS && it.at >= now - PLAYING_KEPT_MS }
+            when {
+                playing != null -> SeriesCard(episode, playing)
+                episode.key in seen -> null
+                else -> SeriesCard(episode, null)
+            }
+        }.sortedByDescending { maxOf(it.latest.start, it.playing?.at ?: 0) }
+    }
+
+    /** Whether [playback] is of [episode] (by the episode's name, as the guide and the app both give it). */
+    fun isOf(playback: Playback, episode: NewEpisode): Boolean = normal(playback.episode) == normal(episode.episode)
+
+    private fun readPlayback(json: String?): Map<String, Playback> = try {
+        val root = JSONObject(json ?: "{}")
+        root.keys().asSequence().associateWith { k ->
+            val o = root.getJSONObject(k)
+            Playback(o.getString("series"), o.optString("episode"), o.getLong("position"), o.optLong("duration"),
+                o.getLong("at"), o.optString("app"), o.optBoolean("finished"))
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "stored playback unreadable, starting over: $e")
+        emptyMap()
+    }
+
+    private fun writePlayback(all: Map<String, Playback>): String = JSONObject().apply {
+        all.forEach { (k, p) ->
+            put(k, JSONObject().put("series", p.series).put("episode", p.episode).put("position", p.position)
+                .put("duration", p.duration).put("at", p.at).put("app", p.app).put("finished", p.finished))
+        }
+    }.toString()
+
+    private const val WATCHED = 0.92 // this far into an episode it counts as watched…
+    private const val CREDITS_MS = 2 * 60_000L // …or with this little left (the credits)
+    private const val STARTED_MS = 60_000L // less than a minute in: not worth showing as "partway"
+    private const val PLAYING_KEPT_MS = 30 * 24 * 3_600_000L
 
     // ---- the row ----
 
     /**
-     * The new episodes of followed series from the last week, newest first, not marked seen. Null
-     * when the guide couldn't be reached and nothing was found before.
+     * Each followed series' latest episode, newest first, also when it's marked seen ([cards] decides);
+     * with season and episode number where Telenet knows them. Null when the guide couldn't be reached
+     * and nothing was found before.
      */
-    suspend fun load(prefs: Prefs, now: Long = System.currentTimeMillis()): List<NewEpisode>? = lock.withLock {
+    private suspend fun load(prefs: Prefs, now: Long = System.currentTimeMillis()): List<NewEpisode>? = lock.withLock {
         val followed = prefs.followedSeries
         if (followed.isEmpty()) return@withLock emptyList()
         val hadStore = prefs.episodesJson != null
         var store = Store.read(prefs.episodesJson)
         var reached = true
+        // Episodes found before the programme id was kept (for the still): search the week again once.
+        if (store.episodes.any { it.id == null && it.start > now - WEEK_MS + SEGMENT_MS }) prefs.episodesScannedUntil = 0L
         if (now - checkedAt >= RECHECK_MS || prefs.episodesScannedUntil == 0L) {
             val result = search(followed, store, prefs.episodesScannedUntil, now)
             store = result.store
@@ -89,11 +206,52 @@ object Episodes {
             if (result.complete) checkedAt = now
         }
         if (!reached && !hadStore) return@withLock null
-        val seen = prefs.seenEpisodes
-        store.episodes
-            .filter { it.start >= now - WEEK_MS && it.key !in seen && followedName(followed, it.series) != null }
+        val latest = store.episodes
+            .groupBy { followedName(followed, it.series)?.let(::normal) }
+            .filterKeys { it != null }
+            .mapNotNull { (_, list) -> list.maxByOrNull { it.start } }
             .sortedByDescending { it.start }
+        // Season and episode number aren't in the lite guide: look them up once per episode shown.
+        val missing = latest.filter { !it.detailed && it.id != null }
+        if (missing.isEmpty()) return@withLock latest
+        val found = withContext(Dispatchers.IO) {
+            coroutineScope { missing.map { e -> async { e.key to TvGuide.details(e.id!!) } }.awaitAll() }
+        }.toMap()
+        val detailed = store.episodes.map { e ->
+            val d = found[e.key] ?: return@map e
+            e.copy(season = d.season, number = d.episode ?: e.number, detailed = true)
+        }
+        store = Store(detailed, store.highest, store.withPremieres)
+        prefs.episodesJson = store.write()
+        val byKey = detailed.associateBy { it.key }
+        latest.map { byKey[it.key] ?: it }
     }
+
+    /**
+     * The page of [series] in its broadcaster's [app], where the app shows how far you are: VTM GO's
+     * own link to it (from its rows on the TV home screen, remembered once seen), or the series' web
+     * address that VRT MAX and Play open. Null: open the app itself. Call off the main thread.
+     */
+    fun seriesPage(context: Context, prefs: Prefs, series: String, app: String?): String? {
+        val name = normal(series)
+        return when (app) {
+            VTM_GO -> {
+                val published = TvArt(context).link(VTM_GO) { normal(it) == name }
+                val remembered = prefs.seriesPages.firstOrNull { it.startsWith("$name\t") }
+                if (published != null && remembered != "$name\t$published") {
+                    prefs.seriesPages = prefs.seriesPages.filterNot { it.startsWith("$name\t") }.toSet() + "$name\t$published"
+                }
+                published ?: remembered?.substringAfter('\t')
+            }
+            PLAY -> "https://www.play.tv/${name.replace(' ', '-')}"
+            VRT_MAX -> "https://www.vrt.be/vrtmax/a-z/${name.replace(' ', '-')}/"
+            else -> null
+        }
+    }
+
+    private const val VTM_GO = "be.vmma.vtm.zenderapp"
+    private const val PLAY = "be.goplay.app"
+    private const val VRT_MAX = "be.vrt.vrtnu"
 
     private class SearchResult(val store: Store, val scannedUntil: Long, val complete: Boolean, val reachedAny: Boolean)
 
@@ -125,18 +283,27 @@ object Episodes {
             val series = followedName(followed, p.title) ?: continue
             val number = episodeNumber(p)
             val key = "${normal(series)}|${number ?: normal(p.subtitle ?: p.start.toString())}"
-            if (key in episodes) continue
+            val known = episodes[key]
+            if (known != null) {
+                if (known.id == null && p.id != null) episodes[key] = known.copy(id = p.id) // found before ids were kept
+                continue
+            }
             val higher = number != null && number > (highest[normal(series)] ?: 0)
             val isNew = p.premiere || (normal(series) !in withPremieres && higher)
             if (!isNew) continue // a rerun
             if (number != null) highest[normal(series)] = maxOf(number, highest[normal(series)] ?: 0)
-            episodes[key] = NewEpisode(key, series, p.subtitle ?: number?.let { "Episode $it" }.orEmpty(), p.start, channel)
+            episodes[key] = NewEpisode(
+                key, series, p.subtitle ?: number?.let { "Episode $it" }.orEmpty(), p.start, channel,
+                id = p.id, number = number,
+            )
             Log.i(TAG, "new: ${p.title} ${p.subtitle.orEmpty()} on $channel")
         }
 
         // Search a piece that failed again next time: stop the "searched until" mark before it.
         val failed = starts.zip(pieces).firstOrNull { it.second == null }?.first
-        val store = Store(episodes.values.filter { it.start >= now - WEEK_MS }, highest, withPremieres)
+        // A week's worth, and each series' latest episode also when it's older (its card stays).
+        val latest = episodes.values.groupBy { normal(it.series) }.values.mapNotNull { list -> list.maxByOrNull { it.start }?.key }.toSet()
+        val store = Store(episodes.values.filter { it.start >= now - WEEK_MS || it.key in latest }, highest, withPremieres)
         return SearchResult(
             store = store,
             scannedUntil = failed ?: now,
@@ -186,7 +353,8 @@ object Episodes {
             .put("episodes", JSONArray().apply {
                 episodes.forEach {
                     put(JSONObject().put("key", it.key).put("series", it.series).put("episode", it.episode)
-                        .put("start", it.start).put("channel", it.channelId))
+                        .put("start", it.start).put("channel", it.channelId).put("id", it.id)
+                        .put("season", it.season).put("number", it.number).put("detailed", it.detailed))
                 }
             })
             .put("highest", JSONObject(highest))
@@ -201,8 +369,14 @@ object Episodes {
                     val list = root.optJSONArray("episodes") ?: JSONArray()
                     val episodes = (0 until list.length()).map { i ->
                         val o = list.getJSONObject(i)
-                        NewEpisode(o.getString("key"), o.getString("series"), o.optString("episode"),
-                            o.getLong("start"), o.getString("channel"))
+                        NewEpisode(
+                            o.getString("key"), o.getString("series"), o.optString("episode"),
+                            o.getLong("start"), o.getString("channel"),
+                            id = o.optString("id").takeIf { it.isNotEmpty() },
+                            season = o.optInt("season").takeIf { it > 0 },
+                            number = o.optInt("number").takeIf { it > 0 },
+                            detailed = o.optBoolean("detailed"),
+                        )
                     }
                     val h = root.optJSONObject("highest") ?: JSONObject()
                     val p = root.optJSONArray("premieres") ?: JSONArray()

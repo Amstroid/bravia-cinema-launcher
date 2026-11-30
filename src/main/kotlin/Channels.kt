@@ -137,38 +137,57 @@ object Channels {
         // Pinning the app skips the "open with" chooser (the TV's browser also takes play.tv links).
         if (app != null) intent.setPackage(app)
         val start = app?.let { appStart(context, it) }
-        val opened = start(context, intent, channel) || (start != null && start(context, start, channel))
+        val opened = start(context, intent, channel.name) || (start != null && start(context, start, channel.name))
         if (opened) {
             watching = channel
-            if (app != null && start != null) {
-                val stamp = SystemClock.elapsedRealtime()
-                openedAt = stamp
-                val appContext = context.applicationContext
-                for (delay in SETTLE_CHECKS) main.postDelayed({ settle(appContext, channel, app, start, stamp) }, delay)
-            }
+            if (app != null && start != null) watchSettling(context, channel.name, app, start) { watching == channel }
         }
         return opened
     }
 
-    private fun start(context: Context, intent: Intent, channel: GuideChannel): Boolean = try {
+    /**
+     * Opens [link], a series' page, in its broadcaster's [app]; if the app doesn't take the link, the
+     * app itself. False if neither opens. Program +/− don't switch channels from there.
+     */
+    fun openPage(context: Context, link: String, app: String, label: String): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setPackage(app)
+        val start = appStart(context, app)
+        val opened = start(context, intent, label) || (start != null && start(context, start, label))
+        if (opened) {
+            watching = null
+            if (start != null) watchSettling(context, label, app, start) { true }
+        }
+        return opened
+    }
+
+    /** Checks a little later whether [app] is still in front (VTM GO restarting itself, see [settle]). */
+    private fun watchSettling(context: Context, label: String, app: String, start: Intent, still: () -> Boolean) {
+        val stamp = SystemClock.elapsedRealtime()
+        openedAt = stamp
+        val appContext = context.applicationContext
+        for (delay in SETTLE_CHECKS) main.postDelayed({ settle(appContext, label, app, start, stamp, still) }, delay)
+    }
+
+    private fun start(context: Context, intent: Intent, label: String): Boolean = try {
         context.startActivity(intent)
-        Log.i(TAG, "opened ${channel.name}: ${intent.data ?: "app"} in ${intent.`package` ?: intent.component?.packageName ?: "default app"}")
+        Log.i(TAG, "opened $label: ${intent.data ?: "app"} in ${intent.`package` ?: intent.component?.packageName ?: "default app"}")
         true
     } catch (e: Exception) {
-        Log.w(TAG, "couldn't open ${channel.name} with ${intent.data ?: intent.component}: $e")
+        Log.w(TAG, "couldn't open $label with ${intent.data ?: intent.component}: $e")
         false
     }
 
     /**
-     * Shortly after opening [channel] in [app]: if no button was pressed since, and Cinema or another
-     * app has come up in front of it, bring [app] back to the front (its task still has the channel).
+     * Shortly after opening [label] in [app]: if no button was pressed since, and Cinema or another
+     * app has come up in front of it, bring [app] back to the front (its task still has the channel
+     * or page). [still]: whether what was opened is still what's wanted.
      */
-    private fun settle(context: Context, channel: GuideChannel, app: String, start: Intent, stamp: Long) {
-        if (openedAt != stamp || watching != channel) return
+    private fun settle(context: Context, label: String, app: String, start: Intent, stamp: Long, still: () -> Boolean) {
+        if (openedAt != stamp || !still()) return
         val other = frontApp?.takeIf { frontAt > stamp && it != app }
         val cinema = HomeActivity.resumed || GuideActivity.isShown
         if (!cinema && other == null) return
-        Log.i(TAG, "${channel.name}: $app lost the front to ${other ?: "Cinema"}, bringing it back")
+        Log.i(TAG, "$label: $app lost the front to ${other ?: "Cinema"}, bringing it back")
         try {
             context.startActivity(start)
         } catch (e: Exception) {

@@ -19,7 +19,9 @@ import java.util.Locale
  * The guide grid: channels down the left, programmes laid out along a time axis, a line at the
  * current time. Drawn in one view and driven by the D-pad: Up/Down change channel, Left/Right step
  * through that channel's programmes (scrolling the time axis), OK picks the channel, holding OK
- * offers the focused programme (to follow the series).
+ * offers the focused programme (to follow the series). ⏪ ⏩ (or ⏮ ⏭) go a day back or ahead, ⏯
+ * back to now. The guide is loaded in pieces as it's browsed ([onNeed]); what isn't loaded yet
+ * shows [loadingLabel]. Programmes of followed series ([followed]) get a dot.
  */
 class GuideView @JvmOverloads constructor(
     context: Context,
@@ -35,6 +37,23 @@ class GuideView @JvmOverloads constructor(
     /** Called when OK is held on a programme. */
     var onHold: (GuideChannel, Programme) -> Unit = { _, _ -> }
 
+    /** Called when the time axis nears a part of the guide that isn't loaded: load from..until. */
+    var onNeed: (Long, Long) -> Unit = { _, _ -> }
+
+    /** Called with the time in the middle of the axis when it moves, for the day shown. */
+    var onDay: (Long) -> Unit = {}
+
+    /** Whether a programme title belongs to a followed series (asked once per title until [refocus]). */
+    var followed: (String) -> Boolean = { false }
+    private val followedTitles = HashMap<String, Boolean>()
+
+    /** Shown where the guide isn't loaded yet (or couldn't be). */
+    var loadingLabel: String = ""
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** OK is being held and [onHold] has been called: its release doesn't pick. */
     private var held = false
 
@@ -48,9 +67,12 @@ class GuideView @JvmOverloads constructor(
     private var channels: List<GuideChannel> = emptyList()
     private var guide: Map<String, List<Programme>> = emptyMap()
 
-    /** What can be scrolled to: the loaded part of the guide. */
+    /** What can be scrolled to: the guide's span (a week each way). */
     private var dataStart = 0L
     private var dataEnd = 0L
+
+    /** The parts of the guide loaded so far, in order. */
+    private var loaded: List<LongRange> = emptyList()
 
     /** Left edge of the time axis. */
     private var windowStart = 0L
@@ -78,6 +100,7 @@ class GuideView @JvmOverloads constructor(
     private val rect = RectF()
     private val marker = Path()
     private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val dayLabel = SimpleDateFormat("EEE d", Locale.getDefault())
 
     private val accent = ContextCompat.getColor(context, R.color.accent)
     private val textColor = ContextCompat.getColor(context, R.color.text)
@@ -105,22 +128,38 @@ class GuideView @JvmOverloads constructor(
         }, 30_000L)
     }
 
-    /** Shows [channels] with the programmes in [guide], from [from] to [until]. */
-    fun show(channels: List<GuideChannel>, guide: Map<String, List<Programme>>, from: Long, until: Long) {
+    /**
+     * Shows [channels] with the programmes in [guide], browsable from [from] to [until]; [loaded]: the
+     * parts of that loaded so far. The first time, the axis starts half an hour before now.
+     */
+    fun show(channels: List<GuideChannel>, guide: Map<String, List<Programme>>, from: Long, until: Long, loaded: List<LongRange>) {
         val first = this.channels.isEmpty()
         this.channels = channels
         this.guide = guide
+        this.loaded = loaded
         dataStart = from
         dataEnd = until
         if (first) {
             val now = System.currentTimeMillis()
-            windowStart = (floorHalfHour(now) - HALF_HOUR).coerceAtLeast(dataStart)
+            windowStart = (floorHalfHour(now) - HALF_HOUR).coerceIn(dataStart, maxOf(dataStart, dataEnd - windowLength()))
             anchor = now
             row = 0
             firstRow = 0
+            onDay(windowStart + windowLength() / 2)
         }
         notifyFocus()
         invalidate()
+    }
+
+    /** Whether all of [from]..[until] is loaded. */
+    private fun isLoaded(from: Long, until: Long): Boolean = loaded.any { from >= it.first && until <= it.last + 1 }
+
+    /** The axis moved: tell what day it shows, and ask for the guide around it if it isn't loaded. */
+    private fun windowMoved() {
+        onDay(windowStart + windowLength() / 2)
+        val from = (windowStart - PREFETCH_MS).coerceAtLeast(dataStart)
+        val until = (windowStart + windowLength() + PREFETCH_MS).coerceAtMost(dataEnd)
+        if (!isLoaded(from, until)) onNeed(from, until)
     }
 
     private fun programmes(r: Int): List<Programme> = channels[r].guideId?.let { guide[it] }.orEmpty()
@@ -133,14 +172,23 @@ class GuideView @JvmOverloads constructor(
             ?: list.lastOrNull()
     }
 
+    /** The focused programme: the one at the focus time, else the next or last, as long as it's on screen. */
     private fun focused(): Programme? = if (channels.isEmpty()) null else programmeAt(row, anchor)
+        ?.takeIf { it.end > windowStart && it.start < windowStart + windowLength() }
+
+    /** What to say with nothing focused: loading, or no programmes. */
+    fun labelHere(): String = if (isLoaded(anchor, anchor + 1)) emptyLabel else loadingLabel
 
     private fun notifyFocus() {
         if (channels.isNotEmpty()) onFocus(channels[row], focused())
     }
 
-    /** Tells [onFocus] about the focused programme again (after something about it changed). */
-    fun refocus() = notifyFocus()
+    /** Tells [onFocus] about the focused programme again (after something about it changed, like following it). */
+    fun refocus() {
+        followedTitles.clear()
+        notifyFocus()
+        invalidate()
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (channels.isEmpty()) return super.onKeyDown(keyCode, event)
@@ -152,6 +200,9 @@ class GuideView @JvmOverloads constructor(
                 moveRow((row + visibleRows()).coerceAtMost(channels.lastIndex))
             KeyEvent.KEYCODE_DPAD_LEFT -> step(-1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> step(1)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> jump(DAY)
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> jump(-DAY)
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> toNow()
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A -> {
                 if (event.repeatCount == 0) {
@@ -190,20 +241,46 @@ class GuideView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Left/Right: to the previous or next programme; without one, scroll the time axis. */
+    /**
+     * Left/Right: to the previous or next programme; without one (or with a part of the guide that
+     * isn't loaded yet in between), scroll the time axis half an hour.
+     */
     private fun step(direction: Int) {
         val current = focused()
         val list = programmes(row)
         val index = list.indexOf(current)
         val target = if (current == null || index < 0) null else list.getOrNull(index + direction)
             ?.takeIf { it.end > dataStart && it.start < dataEnd }
+            ?.takeIf { next -> if (direction > 0) isLoaded(current!!.end, next.start + 1) else isLoaded(next.end - 1, current!!.start) }
         if (target == null) {
             scrollWindow(direction * HALF_HOUR)
+            anchor = if (direction > 0) maxOf(anchor, windowStart + HALF_HOUR) else minOf(anchor, windowStart + windowLength() - HALF_HOUR)
             if (current == null) anchor = windowStart + HALF_HOUR
         } else {
             reveal(target)
             anchor = maxOf(target.start, windowStart)
         }
+        windowMoved()
+        notifyFocus()
+        invalidate()
+    }
+
+    /** ⏪ ⏩: the same time [by] a day earlier or later. */
+    private fun jump(by: Long) {
+        val before = windowStart
+        scrollWindow(by)
+        anchor += windowStart - before
+        windowMoved()
+        notifyFocus()
+        invalidate()
+    }
+
+    /** ⏯: back to now. */
+    private fun toNow() {
+        val now = System.currentTimeMillis()
+        windowStart = (floorHalfHour(now) - HALF_HOUR).coerceIn(dataStart, maxOf(dataStart, dataEnd - windowLength()))
+        anchor = now
+        windowMoved()
         notifyFocus()
         invalidate()
     }
@@ -243,18 +320,20 @@ class GuideView @JvmOverloads constructor(
         val windowEnd = windowStart + windowLength()
         val top = paddingTop + headerHeight
 
-        // Time axis: a label every half hour.
-        small.color = textSoft
+        // Time axis: a label every half hour; midnight says which day starts.
         fill.color = 0x33FFFFFF
         var t = floorHalfHour(windowStart)
         while (t < windowEnd) {
             if (t >= windowStart) {
                 val x = xOf(t)
+                val midnight = isMidnight(t)
+                small.color = if (midnight) textColor else textSoft
                 canvas.drawRect(x, paddingTop + dp(4f), x + dp(1f), top - dp(6f), fill)
-                canvas.drawText(clock.format(t), x + dp(6f), paddingTop + dp(17f), small)
+                canvas.drawText(if (midnight) dayLabel.format(t) else clock.format(t), x + dp(6f), paddingTop + dp(17f), small)
             }
             t += HALF_HOUR
         }
+        val gaps = gaps(windowStart, windowEnd)
 
         canvas.save()
         canvas.clipRect(paddingLeft.toFloat(), top, right, (height - paddingBottom).toFloat())
@@ -266,7 +345,7 @@ class GuideView @JvmOverloads constructor(
             canvas.save()
             canvas.clipRect(left, y, right, y + rowHeight)
             val list = programmes(r)
-            if (list.isEmpty()) {
+            if (list.isEmpty() && gaps.isEmpty()) {
                 drawCell(canvas, left, right, y, emptyLabel, r == row, cellLater, textFaint)
             } else {
                 val focus = if (r == row) focused() else null
@@ -277,8 +356,10 @@ class GuideView @JvmOverloads constructor(
                         p.start <= now -> cellNow to textColor
                         else -> cellLater to textSoft
                     }
-                    drawCell(canvas, xOf(maxOf(p.start, windowStart)), xOf(minOf(p.end, windowEnd)), y, p.title, p == focus, bg, fg)
+                    val mark = followedTitles.getOrPut(p.title) { followed(p.title) }
+                    drawCell(canvas, xOf(maxOf(p.start, windowStart)), xOf(minOf(p.end, windowEnd)), y, p.title, p == focus, bg, fg, mark)
                 }
+                for (gap in gaps) drawCell(canvas, xOf(gap.first), xOf(gap.last + 1), y, loadingLabel, false, cellPast, textFaint)
             }
             canvas.restore()
         }
@@ -312,18 +393,44 @@ class GuideView @JvmOverloads constructor(
         canvas.drawText(name, 0, name.length, x + dp(14f), baseline(y, bold), bold)
     }
 
-    private fun drawCell(canvas: Canvas, x0: Float, x1: Float, y: Float, title: String, focus: Boolean, bg: Int, fg: Int) {
+    /** A cell; [mark]: a dot before the title (a followed series). */
+    private fun drawCell(canvas: Canvas, x0: Float, x1: Float, y: Float, title: String, focus: Boolean, bg: Int, fg: Int, mark: Boolean = false) {
         val end = x1 - cellGap
         if (end <= x0) return
         rect.set(x0, y, end, y + rowHeight)
         fill.color = if (focus) accent else bg
         canvas.drawRoundRect(rect, radius, radius, fill)
-        val room = end - x0 - 2 * textPad
+        var textX = x0 + textPad
+        if (mark && end - x0 > dp(24f)) {
+            fill.color = if (focus) onAccent else accent
+            canvas.drawCircle(textX + dp(3f), y + rowHeight / 2, dp(3f), fill)
+            textX += dp(11f)
+        }
+        val room = end - textX - textPad
         if (room < dp(10f)) return
         val paint = if (focus) bold else text
         paint.color = if (focus) onAccent else fg
         val shown = TextUtils.ellipsize(title, paint, room, TextUtils.TruncateAt.END)
-        canvas.drawText(shown, 0, shown.length, x0 + textPad, baseline(y, paint), paint)
+        canvas.drawText(shown, 0, shown.length, textX, baseline(y, paint), paint)
+    }
+
+    /** The parts of [from]..[until] that aren't loaded. */
+    private fun gaps(from: Long, until: Long): List<LongRange> {
+        val gaps = ArrayList<LongRange>()
+        var t = from
+        for (span in loaded) {
+            if (span.last + 1 <= t) continue
+            if (span.first >= until) break
+            if (span.first > t) gaps += t until span.first
+            t = maxOf(t, span.last + 1)
+        }
+        if (t < until) gaps += t until until
+        return gaps
+    }
+
+    private fun isMidnight(time: Long): Boolean = java.util.Calendar.getInstance().run {
+        timeInMillis = time
+        get(java.util.Calendar.HOUR_OF_DAY) == 0 && get(java.util.Calendar.MINUTE) == 0
     }
 
     private fun baseline(y: Float, paint: Paint): Float = y + rowHeight / 2 - (paint.descent() + paint.ascent()) / 2
@@ -333,5 +440,7 @@ class GuideView @JvmOverloads constructor(
     private companion object {
         const val HALF_HOUR = 30 * 60_000L
         const val WINDOW_MS = 150 * 60_000L // two and a half hours across the screen
+        const val DAY = 24 * 3_600_000L
+        const val PREFETCH_MS = 6 * 3_600_000L // load this much on either side of the screen
     }
 }

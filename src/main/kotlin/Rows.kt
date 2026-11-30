@@ -50,7 +50,7 @@ sealed class CwCard {
 
     /**
      * OPEN_SOURCE opens the app the row comes from; GRANT explains the missing permission; OPEN_GUIDE
-     * opens the TV guide (New episodes: follow a series there).
+     * opens the TV guide (Following: follow a series there).
      */
     enum class Kind { LOADING, LINK, RETRY, OPEN_SOURCE, GRANT, OPEN_GUIDE }
 }
@@ -129,7 +129,7 @@ class CwAdapter(
                 holder.progress.progress = (item.progress * 1000).roundToInt()
                 val color = item.color
                 if (item.thumbUrl == null && color != null) {
-                    // No artwork (New episodes): the title on a darkened colour (the channel's).
+                    // No artwork (Following, without a still): the title on a darkened colour (the channel's).
                     holder.image.dispose()
                     holder.image.setImageDrawable(null)
                     holder.image.setBackgroundColor(ColorUtils.blendARGB(color, Color.BLACK, 0.55f))
