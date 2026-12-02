@@ -167,6 +167,11 @@ class AppsAdapter(
     private val tileWidthDp: Int = 112,
     private val tileHeightDp: Int = 63,
     private val focusScale: Float = 1.1f,
+    /**
+     * The band layout (see [AppBand]): the apps repeat endlessly ([LOOP_COPIES] times, so the band
+     * turns round), and the tiles don't zoom on focus, as the band sizes them by their place.
+     */
+    private val loop: Boolean = false,
 ) : RecyclerView.Adapter<AppsAdapter.Holder>() {
 
     init {
@@ -217,9 +222,13 @@ class AppsAdapter(
         val check: ImageView = view.findViewById(R.id.appCheck)
     }
 
-    override fun getItemCount() = apps.size
+    override fun getItemCount() = if (loop && apps.size > 1) apps.size * LOOP_COPIES else apps.size
 
-    override fun getItemId(position: Int): Long = apps[position].packageName.hashCode().toLong()
+    /** The app at [position]: in a loop, positions go round the apps again and again. */
+    fun appAt(position: Int): AppEntry = apps[if (loop) position.mod(apps.size) else position]
+
+    override fun getItemId(position: Int): Long =
+        if (loop) position.toLong() else apps[position].packageName.hashCode().toLong()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_app, parent, false)
@@ -232,7 +241,7 @@ class AppsAdapter(
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val app = apps[position]
+        val app = appAt(position)
         val isLifted = app.packageName == lifted
         val scale = if (isLifted) LIFTED_SCALE else focusScale
         val marked = onRow?.let { app.packageName in it }
@@ -245,10 +254,10 @@ class AppsAdapter(
         holder.check.visibility = if (marked == true) View.VISIBLE else View.GONE
         holder.itemView.foreground = holder.itemView.context.getDrawable(if (isLifted) R.drawable.move_ring else R.drawable.focus_ring)
         holder.itemView.setOnFocusChangeListener { v, hasFocus ->
-            animateFocus(v, hasFocus, scale)
+            if (!loop) animateFocus(v, hasFocus, scale)
             if (hasFocus) onFocus(app)
         }
-        resetFocusLook(holder.itemView, scale)
+        if (!loop) resetFocusLook(holder.itemView, scale)
         holder.itemView.setOnClickListener { onClick(app) }
         holder.itemView.setOnLongClickListener {
             onLongClick(app)
@@ -273,8 +282,10 @@ class AppsAdapter(
         }
     }
 
-    private companion object {
-        const val LIFTED_SCALE = 1.2f
-        const val ICON_PADDING_DP = 4 // around an app icon drawn in place of its banner
+    companion object {
+        /** How often the band repeats the apps: enough that nobody reaches either end. */
+        const val LOOP_COPIES = 1000
+        private const val LIFTED_SCALE = 1.2f
+        private const val ICON_PADDING_DP = 4 // around an app icon drawn in place of its banner
     }
 }
