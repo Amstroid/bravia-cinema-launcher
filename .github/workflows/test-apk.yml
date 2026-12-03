@@ -26,6 +26,11 @@ jobs:
         run: mkdir -p ~/.android && cp test-signing/debug.keystore ~/.android/debug.keystore
       - name: Build
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+      - name: Check the signature (the fixed test key)
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs build/outputs/apk/debug/*.apk | tee certs.txt
+          grep -qi "0e37ac1c71c620bc2435749919de83516209a82ae4b822283cfcb3d49c9387b0" certs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: cinema-test-apk
