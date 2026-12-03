@@ -1,11 +1,15 @@
 # Builds a test APK ("Cinema test", package local.cinema.launcher.test) of this branch, to try
-# changes on the TV before they're in a Cinema release. Download it under Actions › the run › Artifacts.
+# changes on the TV before they're in a Cinema release. Download it under Actions › the run › Artifacts,
+# or always the latest at releases/download/test/cinema-test.apk (what Sander's Unraid script installs).
 name: Test APK
 
 on:
   push:
     branches: [test-build]
   workflow_dispatch:
+
+permissions:
+  contents: write # to put the APK in the "test" pre-release
 
 jobs:
   build:
@@ -26,3 +30,12 @@ jobs:
         with:
           name: cinema-test-apk
           path: build/outputs/apk/debug/*.apk
+      - name: Latest test build as the "test" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/outputs/apk/debug/*.apk cinema-test.apk
+          notes="Latest test build (Cinema test, local.cinema.launcher.test), from commit ${GITHUB_SHA::7}. Not a Cinema release."
+          gh release view test >/dev/null 2>&1 || gh release create test --prerelease --title "Cinema test" --notes "$notes" --target "$GITHUB_SHA"
+          gh release edit test --notes "$notes"
+          gh release upload test cinema-test.apk --clobber
