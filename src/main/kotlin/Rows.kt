@@ -50,9 +50,10 @@ sealed class CwCard {
 
     /**
      * OPEN_SOURCE opens the app the row comes from; GRANT explains the missing permission; OPEN_GUIDE
-     * opens the TV guide (Following: follow a series there).
+     * opens the TV guide (Following: follow a series there). INPUTS, ALL_APPS, SYSTEM_SETTINGS and
+     * ROWS_LAYOUT: the row of the band layout's Settings tile.
      */
-    enum class Kind { LOADING, LINK, RETRY, OPEN_SOURCE, GRANT, OPEN_GUIDE }
+    enum class Kind { LOADING, LINK, RETRY, OPEN_SOURCE, GRANT, OPEN_GUIDE, INPUTS, ALL_APPS, SYSTEM_SETTINGS, ROWS_LAYOUT }
 }
 
 class CwAdapter(
@@ -193,6 +194,10 @@ class AppsAdapter(
         set(value) {
             val old = field
             field = value
+            if (loop) {
+                notifyItemRangeChanged(0, itemCount) // the app shows at many positions; only bound tiles redraw
+                return
+            }
             for (pkg in listOf(old, value)) {
                 val index = items.indexOfFirst { it.packageName == pkg }
                 if (index >= 0) notifyItemChanged(index)

@@ -131,6 +131,7 @@ class HomeActivity : Activity() {
     private var bandRowFor: String? = null // the app whose row is (being) shown
     private var bandRowJob: Job? = null
     private var bandPlaced = false
+    private var rowWanted = false // Up/Down in the row: go on in the next app's row once it's there
     private val broadcasters: Set<String> by lazy { Channels.ALL.mapNotNull(Channels::appFor).toSet() }
 
     private val packageChanges = object : BroadcastReceiver() {
@@ -175,7 +176,7 @@ class HomeActivity : Activity() {
             setFontVariationSettings("'wght' 500")
         }
 
-        cwAdapter = CwAdapter(onFocus = { showCard(it, row = 0) }, onClick = ::openCard, onLongClick = ::holdCard)
+        cwAdapter = CwAdapter(onFocus = { if (band) showBandCard(it) else showCard(it, row = 0) }, onClick = ::openCard, onLongClick = ::holdCard)
         cwRow.adapter = cwAdapter
         cwRow.itemAnimator = null // its add/change animations would cancel the focus zoom
         cwRow.horizontalSpacing = dp(14)
@@ -635,7 +636,7 @@ class HomeActivity : Activity() {
         } else {
             emptyList()
         }
-        if (app.packageName == GUIDE_ENTRY) return fromRow
+        if (app.packageName == GUIDE_ENTRY || app.packageName == SETTINGS_ENTRY) return fromRow
         val art = if (app.packageName == PlexClient.PLEX_PACKAGE) {
             (cwAdapter.cards + cw2Adapter.cards)
                 .mapNotNull { (it as? CwCard.Item)?.item?.takeIf { i -> i.app == app.packageName }?.artUrl }.take(1)
@@ -789,6 +790,10 @@ class HomeActivity : Activity() {
                 }
                 CwCard.Kind.OPEN_SOURCE -> launchPackage(card.app ?: cwSources().first())
                 CwCard.Kind.OPEN_GUIDE -> openGuide()
+                CwCard.Kind.INPUTS -> openInputs()
+                CwCard.Kind.ALL_APPS -> startActivity(Intent(this, AllAppsActivity::class.java))
+                CwCard.Kind.SYSTEM_SETTINGS -> startSafely(Intent(Settings.ACTION_SETTINGS))
+                CwCard.Kind.ROWS_LAYOUT -> switchLayout(Prefs.LAYOUT_ROWS)
                 CwCard.Kind.GRANT, CwCard.Kind.LOADING -> Unit
             }
         }
@@ -1090,6 +1095,7 @@ class HomeActivity : Activity() {
     }
 
     private fun endMove(keep: Boolean) {
+        if (band) return endBandMove(keep)
         val pkg = moving ?: return
         moving = null
         appsAdapter.lifted = null
@@ -1148,7 +1154,9 @@ class HomeActivity : Activity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (event.action == KeyEvent.ACTION_DOWN) stepMove(pkg, event.keyCode)
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (band) stepBandMove(pkg, event.keyCode) else stepMove(pkg, event.keyCode)
+                }
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
@@ -1177,7 +1185,6 @@ class HomeActivity : Activity() {
             loop = true,
         )
         appBand = AppBand(bandGrid, bandAdapter, dp(BAND_TILE_HEIGHT), dp(BAND_GAP))
-        findViewById<ImageButton>(R.id.btnSettings).setOnClickListener { bandMenu() }
     }
 
     /** The TV guide as the band's first "app". */
@@ -1189,11 +1196,23 @@ class HomeActivity : Activity() {
         icon = getDrawable(R.drawable.ic_guide),
     )
 
-    /** The band: the TV guide, then the home row; [focus] (a package) or the app in the middle stays there. */
+    /** Settings as the band's last "app": its row holds Inputs, All apps, the TV's settings and the other layout. */
+    private fun settingsEntry() = AppEntry(
+        packageName = SETTINGS_ENTRY,
+        component = ComponentName(this, HomeActivity::class.java),
+        label = getString(R.string.settings),
+        banner = null,
+        icon = getDrawable(R.drawable.ic_settings),
+    )
+
+    /**
+     * The band: the TV guide, the home row, then Settings; [focus] (a package) or the app in the
+     * middle stays there.
+     */
     private fun loadBandApps(focus: String? = null) {
         appsJob?.cancel()
         appsJob = scope.launch {
-            val list = listOf(guideEntry()) + withContext(Dispatchers.IO) { apps.homeRow() }
+            val list = listOf(guideEntry()) + withContext(Dispatchers.IO) { apps.homeRow() } + settingsEntry()
             val keep = focus ?: bandApps.getOrNull(appBand.selectedIndex)?.packageName
             val changed = list.map { it.packageName } != bandApps.map { it.packageName }
             bandApps = list
@@ -1223,9 +1242,15 @@ class HomeActivity : Activity() {
     private fun showBandApp(app: AppEntry) {
         focusedApp = app
         val first = if (bandRowFor == app.packageName) (cwAdapter.cards.firstOrNull() as? CwCard.Item)?.item else null
-        val meta = first?.let { listOf(it.title, it.subtitle).filter { s -> s.isNotBlank() }.distinct().joinToString(" · ") }
-        setHero(app.label, meta, first?.progress, first?.timeLeft)
-        val glow = if (app.packageName == GUIDE_ENTRY) getColor(R.color.accent) else accentOf(app)
+        val meta = when (app.packageName) {
+            moving -> getString(R.string.move_hint)
+            SETTINGS_ENTRY -> getString(R.string.band_menu)
+            else -> first?.let { listOf(it.title, it.subtitle).filter { s -> s.isNotBlank() }.distinct().joinToString(" · ") }
+        }
+        val playing = first?.takeIf { app.packageName != moving }
+        setHero(app.label, meta, playing?.progress, playing?.timeLeft)
+        val own = app.packageName == GUIDE_ENTRY || app.packageName == SETTINGS_ENTRY
+        val glow = if (own) getColor(R.color.accent) else accentOf(app)
         showBackdrop(artFor(app), glowColor = glow)
         highlight(2)
     }
@@ -1238,17 +1263,20 @@ class HomeActivity : Activity() {
         val pkg = app.packageName
         if (!reload && pkg == bandRowFor && bandCards.containsKey(pkg)) return
         bandRowJob?.cancel()
+        val otherApp = pkg != bandRowFor
         bandRowFor = pkg
         labelBandRow(app)
         val cached = bandCards[pkg]
-        showBandCards(cached.orEmpty())
+        // Turning the band from the row: a loading card keeps the focus in the row meanwhile.
+        val waiting = if (cached == null && rowWanted) listOf(action(CwCard.Kind.LOADING, R.string.loading, "")) else emptyList()
+        showBandCards(cached ?: waiting, first = otherApp)
         if (cached != null && !reload) return
         bandRowJob = scope.launch {
             if (cached == null) delay(BAND_ROW_DELAY_MS) // not for every app the band turns past
             val cards = bandCardsFor(app)
             bandCards[pkg] = cards
             if (bandRowFor != pkg) return@launch
-            showBandCards(cards)
+            showBandCards(cards, first = cached == null)
             // Plex, the TV guide and the broadcasters take their backdrop from the row.
             if (bandGrid.hasFocus()) focusedApp?.takeIf { it.packageName == pkg }?.let(::showBandApp)
         }
@@ -1262,6 +1290,7 @@ class HomeActivity : Activity() {
     private suspend fun bandCardsFor(app: AppEntry): List<CwCard> {
         val pkg = app.packageName
         if (pkg == GUIDE_ENTRY) return episodeCards()
+        if (pkg == SETTINGS_ENTRY) return settingsCards()
         if (pkg == PlexClient.PLEX_PACKAGE) {
             // Linking and retrying stay; "nothing to resume" doesn't need a row.
             return cardsFor(pkg).filterNot { it is CwCard.Action && it.kind == CwCard.Kind.OPEN_SOURCE }
@@ -1275,10 +1304,22 @@ class HomeActivity : Activity() {
         return following + own
     }
 
+    /** The Settings tile's row: what the settings button and its menu held in the classic layout. */
+    private fun settingsCards() = listOf(
+        action(CwCard.Kind.INPUTS, R.string.inputs, getString(R.string.inputs_message)),
+        action(CwCard.Kind.ALL_APPS, R.string.all_apps, getString(R.string.all_apps_message)),
+        action(CwCard.Kind.SYSTEM_SETTINGS, R.string.settings, getString(R.string.settings_message)),
+        action(CwCard.Kind.ROWS_LAYOUT, R.string.rows_layout_title, getString(R.string.layout_rows)),
+    )
+
     /** "Following · from the TV guide", "Following · in VTM GO", or "Continue watching · from Plex". */
     private fun labelBandRow(app: AppEntry) {
         val pkg = app.packageName
         when {
+            pkg == SETTINGS_ENTRY -> {
+                cwLabel.setText(R.string.settings)
+                cwSourceLabel.text = ""
+            }
             pkg == GUIDE_ENTRY -> {
                 cwLabel.setText(R.string.new_episodes)
                 cwSourceLabel.text = getString(R.string.from_guide)
@@ -1294,16 +1335,36 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun showBandCards(cards: List<CwCard>) {
+    /**
+     * Puts [cards] in the row (hidden when empty). [first]: another app's row, so it starts at its
+     * first card. After Up/Down in the row the focus goes on in the new row, or to the band without one.
+     */
+    private fun showBandCards(cards: List<CwCard>, first: Boolean = false) {
         val visible = cards.isNotEmpty()
         val hadFocus = cwRow.hasFocus()
         cwAdapter.cards = cards
         cwRow.visibility = if (visible) View.VISIBLE else View.GONE
         cwHeader.visibility = cwRow.visibility
+        if (visible && first) cwRow.selectedPosition = 0
         when {
-            hadFocus && !visible -> bandGrid.requestFocus()
-            hadFocus -> cards.getOrNull(cwRow.selectedPosition.coerceIn(0, cards.lastIndex))?.let { showCard(it, 0) }
-            visible -> cwRow.selectedPosition = 0
+            !visible -> {
+                if (hadFocus) bandGrid.requestFocus()
+                rowWanted = false
+            }
+            hadFocus || rowWanted -> {
+                if (!hadFocus) cwRow.requestFocus()
+                if (cards.none { it is CwCard.Action && it.kind == CwCard.Kind.LOADING }) rowWanted = false
+                showBandCard(cards[cwRow.selectedPosition.coerceIn(0, cards.lastIndex)])
+            }
+        }
+    }
+
+    /** The hero for a card in the band's row; while the row loads, the app's. */
+    private fun showBandCard(card: CwCard) {
+        if (card is CwCard.Action && card.kind == CwCard.Kind.LOADING) {
+            bandApps.getOrNull(appBand.selectedIndex)?.let(::showBandApp)
+        } else {
+            showCard(card, 0)
         }
     }
 
@@ -1311,13 +1372,17 @@ class HomeActivity : Activity() {
         if (app.packageName == GUIDE_ENTRY) openGuide() else apps.launch(this, app)
     }
 
-    /** Hold OK in the band: the TV guide's remote buttons; for an app, move it, take it off, its buttons. */
+    /**
+     * Hold OK in the band: the TV guide's remote buttons; for an app, move it (or straight to the
+     * top), take it off, its buttons. Settings has nothing to hold: it can't go.
+     */
     private fun holdBandApp(app: AppEntry) {
-        if (app.packageName == GUIDE_ENTRY) return editButtons(RemoteButtons.GUIDE, app.label)
         val pkg = app.packageName
+        if (pkg == GUIDE_ENTRY) return editButtons(RemoteButtons.GUIDE, app.label)
+        if (pkg == SETTINGS_ENTRY) return
         val choices: List<Pair<String, () -> Unit>> = listOf(
-            getString(R.string.move_up) to { moveInBand(pkg, -1) },
-            getString(R.string.move_down) to { moveInBand(pkg, +1) },
+            getString(R.string.move) to { startBandMove(app) },
+            getString(R.string.move_to_top) to { moveToTop(pkg) },
             getString(R.string.remove_from_row) to {
                 apps.remove(pkg)
                 loadApps()
@@ -1329,38 +1394,72 @@ class HomeActivity : Activity() {
             .show()
     }
 
-    /** Moves [pkg] one place up (-1) or down (+1) in the home row; the band stays on it. */
-    private fun moveInBand(pkg: String, step: Int) {
-        val row = bandApps.drop(1).map { it.packageName }.toMutableList() // without the TV guide
-        val from = row.indexOf(pkg)
-        val to = from + step
-        if (from < 0 || to !in row.indices) return
-        row.add(to, row.removeAt(from))
+    /** The home row as saved: the band without the TV guide and Settings. */
+    private fun bandRow(list: List<AppEntry> = bandApps) =
+        list.filter { it.packageName != GUIDE_ENTRY && it.packageName != SETTINGS_ENTRY }.map { it.packageName }
+
+    /** Puts [pkg] first in the home row, right after the TV guide; the band stays on it. */
+    private fun moveToTop(pkg: String) {
+        val row = bandRow().toMutableList()
+        if (!row.remove(pkg)) return
+        row.add(0, pkg)
         apps.setRow(row)
         loadBandApps(focus = pkg)
     }
 
-    /** The band layout's settings button: Inputs, All apps, Settings and the other layout. */
-    private fun bandMenu() {
-        val choices: List<Pair<String, () -> Unit>> = listOf(
-            getString(R.string.inputs) to { openInputs() },
-            getString(R.string.all_apps) to { startActivity(Intent(this, AllAppsActivity::class.java)) },
-            getString(R.string.settings) to { startSafely(Intent(Settings.ACTION_SETTINGS)) },
-            getString(R.string.layout_rows) to { switchLayout(Prefs.LAYOUT_ROWS) },
-        )
-        AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
-            .setTitle(R.string.band_menu)
-            .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
-            .show()
+    /** Lifts [app] in the middle of the band: Up/Down carry it through the band, OK puts it down, Back cancels. */
+    private fun startBandMove(app: AppEntry) {
+        appsJob?.cancel() // a reload mustn't reorder the band under the user
+        moving = app.packageName
+        okPressed = false
+        orderBeforeMove = bandApps
+        bandAdapter.lifted = app.packageName
+        if (!bandGrid.hasFocus()) bandGrid.requestFocus()
+        showBandApp(app)
     }
 
-    /** Hold OK on Settings (rows layout) or the menu (band layout): switch to the other layout. */
+    /**
+     * One step of the lifted app, up or down past its neighbour. The lifted app stays in the middle:
+     * the band turns one place with it, so the neighbour ends up on its other side. The TV guide
+     * stays first and Settings last.
+     */
+    private fun stepBandMove(pkg: String, keyCode: Int) {
+        val step = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> -1
+            KeyEvent.KEYCODE_DPAD_DOWN -> +1
+            else -> return
+        }
+        val list = bandApps.toMutableList()
+        val from = list.indexOfFirst { it.packageName == pkg }
+        val to = from + step
+        if (from < 0 || to !in 1 until list.lastIndex) return
+        list.add(to, list.removeAt(from))
+        bandApps = list
+        bandAdapter.apps = list
+        bandGrid.selectedPosition = bandGrid.selectedPosition + step
+        if (!bandGrid.hasFocus()) bandGrid.requestFocus()
+    }
+
+    private fun endBandMove(keep: Boolean) {
+        val pkg = moving ?: return
+        moving = null
+        bandAdapter.lifted = null
+        if (keep) {
+            apps.setRow(bandRow())
+        } else {
+            bandApps = orderBeforeMove
+            bandAdapter.apps = orderBeforeMove
+            appBand.select(orderBeforeMove.indexOfFirst { it.packageName == pkg }.coerceAtLeast(0))
+        }
+        bandApps.firstOrNull { it.packageName == pkg }?.let(::showBandApp) // drops the hint
+        loadBandApps(focus = pkg)
+    }
+
+    /** Hold OK on Settings (rows layout): the band layout (which has its own card to come back). */
     private fun layoutMenu() {
-        val other = if (band) Prefs.LAYOUT_ROWS else Prefs.LAYOUT_BAND
-        val label = getString(if (band) R.string.layout_rows else R.string.layout_band)
         AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
             .setTitle(R.string.layout_title)
-            .setItems(arrayOf(label)) { _, _ -> switchLayout(other) }
+            .setItems(arrayOf(getString(R.string.layout_band))) { _, _ -> switchLayout(Prefs.LAYOUT_BAND) }
             .show()
     }
 
@@ -1370,50 +1469,54 @@ class HomeActivity : Activity() {
     }
 
     /**
-     * The arrows between the band, the row and the settings button: Left from the band to the row
-     * (or the button, without a row); Right at the end of the row back to the band; Up from the row
-     * to the button; Down from the button to the row (or the band). True if handled.
+     * The arrows in the band layout. Up and Down always turn the band, also from the row: the row
+     * then shows the next app's and keeps the focus (or, without one, the band takes it). Left and
+     * Right go through the row: from the band into its first card, and Left on the first card back
+     * to the band. True if handled.
      */
     private fun bandKey(keyCode: Int): Boolean {
-        val settings = findViewById<View>(R.id.btnSettings)
-        val rowShown = cwRow.visibility == View.VISIBLE
+        val rowShown = cwRow.visibility == View.VISIBLE && cwAdapter.itemCount > 0
         return when {
             bandGrid.hasFocus() -> when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    (if (rowShown) cwRow else settings).requestFocus()
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (rowShown) {
+                        cwRow.selectedPosition = 0
+                        cwRow.requestFocus()
+                    }
                     true
                 }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    rowWanted = false // turning the band itself: stay in the band
+                    false
+                }
                 else -> false
             }
             cwRow.hasFocus() -> when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (cwRow.selectedPosition >= cwAdapter.itemCount - 1) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (cwRow.selectedPosition <= 0) {
+                    rowWanted = false
                     bandGrid.requestFocus()
                     true
                 } else {
                     false
                 }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    settings.requestFocus()
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> true
-                else -> false
-            }
-            settings.hasFocus() -> when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    (if (rowShown) cwRow else bandGrid).requestFocus()
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    bandGrid.requestFocus()
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> true
+                KeyEvent.KEYCODE_DPAD_RIGHT -> cwRow.selectedPosition >= cwAdapter.itemCount - 1 // the end: stay
+                KeyEvent.KEYCODE_DPAD_UP -> turnBand(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> turnBand(+1)
                 else -> false
             }
             else -> false
         }
+    }
+
+    /** Up/Down in the row: the band turns one app on and the row follows it. */
+    private fun turnBand(step: Int): Boolean {
+        if (bandApps.isEmpty()) return true
+        rowWanted = true
+        val position = bandGrid.selectedPosition + step
+        bandGrid.setSelectedPositionSmooth(position)
+        // Its row (or a loading card) takes over the hero; without one, the band takes the focus.
+        showBandRow(bandAdapter.appAt(position))
+        return true
     }
 
     companion object {
@@ -1444,6 +1547,7 @@ class HomeActivity : Activity() {
         private const val EPISODE_KEY = "episode:" // ratingKey prefix of Following cards
         private val EPISODE_NUMBER = Regex("(?i)(aflevering|episode)\\s*\\d+") // an episode "name" that's only its number
         private const val GUIDE_ENTRY = "cinema:guide" // the TV guide's place in the band (not a package)
+        private const val SETTINGS_ENTRY = "cinema:settings" // Settings, last in the band
         private const val BAND_TILE_WIDTH = 126 // dp: 168x94 px of the mockup at 1280 px wide
         private const val BAND_TILE_HEIGHT = 71
         private const val BAND_GAP = 9

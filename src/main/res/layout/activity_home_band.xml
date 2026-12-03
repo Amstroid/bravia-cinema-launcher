@@ -75,12 +75,13 @@
             android:textColor="@color/text"
             android:textSize="18sp" />
 
-        <!-- Inputs, All apps, Settings and the layout, as a menu (HomeActivity.bandMenu). -->
+        <!-- Settings is a tile in the band here; the button stays for HomeActivity's setup. -->
         <ImageButton
             android:id="@+id/btnSettings"
             style="@style/TopButton"
-            android:contentDescription="@string/band_menu"
-            android:src="@drawable/ic_settings" />
+            android:contentDescription="@string/settings"
+            android:src="@drawable/ic_settings"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/btnInputs"

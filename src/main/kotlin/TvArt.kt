@@ -99,12 +99,27 @@ class TvArt(private val context: Context) {
             watchNext += Entry(item, c.long(ENGAGED) ?: 0, id)
         }
 
+        // The app's home-screen rows by name: SmartTube's history row counts as Continue watching.
+        val rowNames = HashMap<Long, String>()
+        query(CHANNELS, arrayOf(ID, PACKAGE, DISPLAY_NAME)) { c ->
+            if (c.str(PACKAGE) != pkg) return@query
+            rowNames[c.long(ID) ?: return@query] = c.str(DISPLAY_NAME).orEmpty()
+        }
+        val historyRows = if (pkg in SmartTube.PACKAGES) rowNames.filterValues { HISTORY.containsMatchIn(it) }.keys else emptySet()
+        val perRow = HashMap<Long, Int>() // items in each of its rows, for the log
+
         val inRows = ArrayList<Entry>()
         query(PREVIEW_PROGRAMS, arrayOf(ID, PACKAGE, PROGRAM_TYPE, TITLE, EPISODE_TITLE, SEASON, EPISODE,
             POSITION, DURATION, INTENT_URI, DESCRIPTION, CHANNEL_ID) + IMAGE_COLUMNS) { c ->
             if (c.str(PACKAGE) != pkg) return@query
-            val description = c.str(DESCRIPTION)?.takeIf { it.startsWith(CONTINUE_PREFIX, ignoreCase = true) } ?: return@query
+            val channel = c.long(CHANNEL_ID) ?: -1L
+            perRow[channel] = (perRow[channel] ?: 0) + 1
             val id = c.long(ID) ?: return@query
+            if (channel in historyRows) {
+                cardOf(c, pkg, "row:$id")?.let { inRows += Entry(it, 0, id) }
+                return@query
+            }
+            val description = c.str(DESCRIPTION)?.takeIf { it.startsWith(CONTINUE_PREFIX, ignoreCase = true) } ?: return@query
             var item = cardOf(c, pkg, "row:$id") ?: return@query
             // "Continue watching <episode title>": Netflix names the episode you're on there.
             val episode = description.drop(CONTINUE_PREFIX.length).trim()
@@ -117,6 +132,9 @@ class TvArt(private val context: Context) {
             .map { it.item }
             .distinctBy { it.title + "\u0000" + it.subtitle }
         // No titles, links or image URLs in the log.
+        // Row names are the app's own ("Subscriptions", "History"), not what you watched.
+        Log.i(TAG, "Rows of $pkg: " +
+            perRow.entries.joinToString { (channel, n) -> "\"${rowNames[channel] ?: "?"}\" $n" }.ifEmpty { "none" })
         Log.i(TAG, "Continue watching from $pkg: ${watchNext.size} Watch Next, ${inRows.size} from its rows; " +
             items.joinToString { item ->
                 "[${item.badge.ifEmpty { "-" }} ${(item.progress * 100).toInt()}% link ${Uri.parse(item.deepLink).scheme} " +
@@ -210,6 +228,7 @@ class TvArt(private val context: Context) {
         private const val TAG = "Cinema"
         private const val PER_APP = 3
         private const val CONTINUE_PREFIX = "Continue watching" // Netflix's description of in-progress titles in its row
+        private val HISTORY = Regex("(?i)history|geschiedenis|verlauf|historique") // SmartTube's history row
         const val READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
 
         private val WATCH_NEXT = Uri.parse("content://android.media.tv/watch_next_program")
@@ -224,6 +243,7 @@ class TvArt(private val context: Context) {
         private const val TYPE = "type"
         private const val TYPE_PREVIEW = "TYPE_PREVIEW"
         private const val BROWSABLE = "browsable"
+        private const val DISPLAY_NAME = "display_name"
         private const val PROGRAM_TYPE = "type" // in program tables: TYPE_MOVIE = 0, TYPE_TV_EPISODE = 3…
         private const val TYPE_MOVIE = 0L
         private const val TITLE = "title"
