@@ -42,11 +42,11 @@ VTM GO, Play). Everything else works on any Android TV.
 - **Band:** your apps in a band on the right, the **TV guide** first. The focused app is always in the middle, full
   size with the focus ring; the ones above and below it are smaller and fainter (90, 80, 70 %). Up and Down turn the
   band, which goes round. Below the hero, one row for the focused app: Continue watching for Plex, Netflix and other
-  apps that publish it (SmartTube: its History row, if switched on in SmartTube); the episodes of the series you
+  apps that publish it (SmartTube: one of its home-screen rows, Recommended by default); the episodes of the series you
   follow for the TV guide; and for VRT MAX, VTM GO and Play, the followed series on their channels (those apps publish
   nothing themselves). No row when an app has nothing. With fewer than seven apps, the band shows as many above the
   middle as below it, never one twice. **Settings** is the band's last tile: its row holds Inputs, All apps, the TV's
-  settings and the classic home screen.
+  settings and the classic home screen (OK on the tile goes into its row).
 - Switch: hold OK on Settings (rows), or the last card in the Settings tile's row (band).
 
 ### Remote buttons
@@ -69,7 +69,7 @@ VTM GO, Play). Everything else works on any Android TV.
 | Program +/− | The next or previous channel, while watching one from the guide |
 | Home or Back | Back to the start of the home screen (band: back to the band; Home: to the TV guide) |
 | Hold OK on Settings (rows) | Switch to the band layout |
-| Hold OK on an app in the band | Move it (Up/Down carry it, OK puts it down, Back cancels), move it to the top, remove it, or assign a remote button to it |
+| Hold OK on an app in the band | Move it (a bar at the top says it: Up/Down carry it, OK puts it down, Back cancels), move it to the top, remove it, assign a remote button to it; for SmartTube, pick its row (Recommended, Subscriptions or History) |
 | Up / Down in the band | Turn the band; also from the row, which then shows the next app's row |
 | Left / Right in the band | Through the focused app's row: from the band into its first card; Left on the first card back to the band |
 
