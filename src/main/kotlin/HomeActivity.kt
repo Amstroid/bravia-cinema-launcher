@@ -736,7 +736,7 @@ class HomeActivity : Activity() {
             Log.i(TAG, "backdrop from ${TvArt.hostOf(url)} is ${image.intrinsicWidth}x${image.intrinsicHeight}: not landscape")
             return null
         }
-        Log.i(TAG, "backdrop ${image.intrinsicWidth}x${image.intrinsicHeight} from ${TvArt.hostOf(url)}")
+        Log.i(TAG, "backdrop ${image.intrinsicWidth}x${image.intrinsicHeight} from ${shapeOf(url)}")
         return image
     }
 
@@ -757,6 +757,24 @@ class HomeActivity : Activity() {
         val match = YOUTUBE_THUMB.matchEntire(uri.path.orEmpty()) ?: return null
         if (match.groupValues[2] == "maxresdefault") return null
         return "https://i.ytimg.com/vi/${match.groupValues[1]}/maxresdefault.jpg"
+    }
+
+    /**
+     * TEMPORARY (test build, not for the pull request): the shape of an image URL, to see where an
+     * app puts the image size. Long codes (ids, tokens) become *, as do query values other than
+     * short numbers and words.
+     */
+    private fun shapeOf(url: String): String {
+        val uri = Uri.parse(url)
+        val path = uri.pathSegments.joinToString("/") { segment ->
+            val code = segment.length >= 12 || (segment.length >= 8 && segment.any(Char::isDigit) && segment.any(Char::isLetter))
+            if (code) "*" else segment
+        }
+        val query = uri.queryParameterNames.joinToString("&") { key ->
+            val value = uri.getQueryParameter(key).orEmpty()
+            "$key=" + if (SHORT_VALUE.matches(value)) value else "*"
+        }
+        return "${uri.scheme}://${uri.host}/$path" + if (query.isNotEmpty()) "?$query" else ""
     }
 
     private fun revealBackdrop() {
@@ -1639,5 +1657,6 @@ class HomeActivity : Activity() {
         private const val BAND_ROW_DELAY_MS = 250L // the band rests on an app this long before its row loads
         private const val SHARP_WIDTH = 1000 // px: YouTube's stand-in for a missing large image is 120x90
         private val YOUTUBE_THUMB = Regex("/(?:vi|vi_webp)/([^/]+)/(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\\.(?:jpg|webp)")
+        private val SHORT_VALUE = Regex("\\d{1,4}|[A-Za-z]{1,8}") // a size or format in an image URL, kept in the log
     }
 }

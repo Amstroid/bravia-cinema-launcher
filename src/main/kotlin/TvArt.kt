@@ -108,6 +108,7 @@ class TvArt(private val context: Context) {
         val smartTube = pkg in SmartTube.PACKAGES
         val rowName = ROW_NAMES[smartTubeRow] ?: ROW_NAMES.getValue(ROW_RECOMMENDED)
         val pickedRows = if (smartTube) rowNames.filterValues { rowName.containsMatchIn(it) }.keys else emptySet()
+        if (smartTube) logFields(pkg, rowNames)
         val perRow = HashMap<Long, Int>() // items in each of its rows, for the log
 
         val inRows = ArrayList<Entry>()
@@ -143,6 +144,44 @@ class TvArt(private val context: Context) {
                     "img ${item.thumbUrl?.let(::hostOf) ?: "none"}${if (item.artUrl != null) " landscape" else ""}]"
             })
         return items
+    }
+
+    /**
+     * TEMPORARY (test build, not for the pull request): which fields SmartTube fills for the videos
+     * in each of its rows, and two samples of the ones that could name the channel, to see whether
+     * the rows can be filtered by channel.
+     */
+    private fun logFields(pkg: String, rowNames: Map<Long, String>) {
+        val filled = HashMap<Long, MutableMap<String, Int>>()
+        val samples = HashMap<Long, MutableList<String>>()
+        try {
+            context.contentResolver.query(PREVIEW_PROGRAMS, null, null, null, null)?.use { c ->
+                val pkgColumn = c.getColumnIndex(PACKAGE)
+                val channelColumn = c.getColumnIndex(CHANNEL_ID)
+                while (c.moveToNext()) {
+                    if (pkgColumn < 0 || c.getString(pkgColumn) != pkg) continue
+                    val channel = if (channelColumn >= 0) c.getLong(channelColumn) else -1L
+                    val counts = filled.getOrPut(channel) { HashMap() }
+                    for (i in 0 until c.columnCount) {
+                        if (c.getType(i) != Cursor.FIELD_TYPE_STRING) continue
+                        val value = c.getString(i)?.takeIf { it.isNotBlank() } ?: continue
+                        val name = c.getColumnName(i)
+                        counts[name] = (counts[name] ?: 0) + 1
+                        if (name in SAMPLE_FIELDS) {
+                            val list = samples.getOrPut(channel) { ArrayList() }
+                            if (list.count { it.startsWith("$name=") } < 2) list += "$name=\"${value.take(80)}\""
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "can't read the fields of $pkg: $e")
+            return
+        }
+        for ((channel, counts) in filled) {
+            Log.i(TAG, "Fields of ${rowNames[channel] ?: "?"}: " + counts.entries.sortedBy { it.key }.joinToString { "${it.key} ${it.value}" })
+            samples[channel]?.let { Log.i(TAG, "Samples of ${rowNames[channel] ?: "?"}: " + it.joinToString(" | ")) }
+        }
     }
 
     /**
@@ -270,6 +309,7 @@ class TvArt(private val context: Context) {
         private const val THUMB = "thumbnail_uri"
         private const val THUMB_RATIO = "poster_thumbnail_aspect_ratio"
         private val IMAGE_COLUMNS = arrayOf(POSTER, POSTER_RATIO, THUMB, THUMB_RATIO)
+        private val SAMPLE_FIELDS = setOf("author", DESCRIPTION, "long_description", EPISODE_TITLE, "genre")
 
         // TvContract aspect ratios: 0 = 16:9, 1 = 3:2, 2 = 4:3, then 1:1, 2:3 and movie poster (portrait).
         private val LANDSCAPE = 0L..2L
