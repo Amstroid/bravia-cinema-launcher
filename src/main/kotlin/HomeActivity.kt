@@ -20,6 +20,7 @@ import android.provider.Settings
 import android.text.format.DateUtils
 import android.util.Log
 import android.view.KeyEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -1482,6 +1483,7 @@ class HomeActivity : Activity() {
                     if (rowShown) {
                         cwRow.selectedPosition = 0
                         cwRow.requestFocus()
+                        click(keyCode)
                     }
                     true
                 }
@@ -1495,17 +1497,29 @@ class HomeActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (cwRow.selectedPosition <= 0) {
                     rowWanted = false
                     bandGrid.requestFocus()
+                    click(keyCode)
                     true
                 } else {
                     false
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> cwRow.selectedPosition >= cwAdapter.itemCount - 1 // the end: stay
-                KeyEvent.KEYCODE_DPAD_UP -> turnBand(-1)
-                KeyEvent.KEYCODE_DPAD_DOWN -> turnBand(+1)
+                KeyEvent.KEYCODE_DPAD_UP -> turnBand(-1).also { click(keyCode) }
+                KeyEvent.KEYCODE_DPAD_DOWN -> turnBand(+1).also { click(keyCode) }
                 else -> false
             }
             else -> false
         }
+    }
+
+    /** The TV's navigation sound, which Android only plays when it moves the focus itself. */
+    private fun click(keyCode: Int) {
+        val effect = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> SoundEffectConstants.NAVIGATION_UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> SoundEffectConstants.NAVIGATION_DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> SoundEffectConstants.NAVIGATION_LEFT
+            else -> SoundEffectConstants.NAVIGATION_RIGHT
+        }
+        window.decorView.playSoundEffect(effect)
     }
 
     /** Up/Down in the row: the band turns one app on and the row follows it. */
