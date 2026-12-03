@@ -22,12 +22,23 @@ android {
         versionName = "1.17"
     }
 
+    signingConfigs {
+        // Test builds: the same key every time, so each one installs over the previous (test-signing/README.md).
+        create("test") {
+            storeFile = file("test-signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             // Test builds (GitHub Actions in Sander's fork): their own package, so they install next
             // to the real Cinema, which is signed with another key.
             applicationIdSuffix = ".test"
             versionNameSuffix = "-test"
+            signingConfig = signingConfigs.getByName("test")
         }
         getByName("release") {
             isMinifyEnabled = true

@@ -21,9 +21,6 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Fixed test signing key
-        # Same key every run, so a new test build installs over the previous one (test-signing/README.md).
-        run: mkdir -p ~/.android && cp test-signing/debug.keystore ~/.android/debug.keystore
       - name: Build
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
       - name: Check the signature (the fixed test key)
