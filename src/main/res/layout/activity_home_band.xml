@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The band layout (Prefs.LAYOUT_BAND), at 960x540 dp: the hero and the backdrop as in
      activity_home.xml, the apps in a band on the right that turns (AppBand), and one row below for
-     the focused app. Inputs, All apps and Settings are one button (a menu).
+     the focused app. Settings is the band's last tile (its row: Inputs, All apps, Settings).
      The views at the end are the rows layout's, kept hidden so HomeActivity finds every view it
      knows in both layouts. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -266,5 +266,21 @@
         android:id="@+id/appsRow"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        android:visibility="gone" />
+
+    <!-- While an app is being moved (HomeActivity.startBandMove): what the keys do. -->
+    <TextView
+        android:id="@+id/moveBanner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="22dp"
+        android:background="@drawable/move_banner_bg"
+        android:paddingStart="22dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="9dp"
+        android:textColor="@color/text"
+        android:textSize="15sp"
         android:visibility="gone" />
 </FrameLayout>

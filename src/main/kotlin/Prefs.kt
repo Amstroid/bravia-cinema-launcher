@@ -77,6 +77,13 @@ class Prefs(context: Context) {
             sp.edit().putString(KEY_LAYOUT, value).apply()
         }
 
+    /** Which of SmartTube's home-screen rows the band layout shows for it ([TvArt.ROW_RECOMMENDED]…). */
+    var smartTubeRow: String
+        get() = sp.getString(KEY_SMARTTUBE_ROW, null) ?: TvArt.ROW_RECOMMENDED
+        set(value) {
+            sp.edit().putString(KEY_SMARTTUBE_ROW, value).apply()
+        }
+
     /**
      * Remote buttons that open an app ([RemoteButtons.id] → package, or [RemoteButtons.GUIDE]);
      * [RemoteButtons.DEFAULT] until changed. Buttons saved by an older Cinema get Guide → guide
@@ -152,6 +159,7 @@ class Prefs(context: Context) {
         const val LAYOUT_BAND = "band"
 
         private const val KEY_LAYOUT = "homeLayout"
+        private const val KEY_SMARTTUBE_ROW = "smartTubeRow"
         private const val KEY_CLIENT_ID = "clientId"
         private const val KEY_TOKEN = "plexToken"
         private const val KEY_SERVER_URL = "serverUrl"

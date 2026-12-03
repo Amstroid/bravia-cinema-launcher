@@ -132,6 +132,8 @@ class HomeActivity : Activity() {
     private var bandRowFor: String? = null // the app whose row is (being) shown
     private var bandRowJob: Job? = null
     private var bandPlaced = false
+    private val noSharper = HashSet<String>() // YouTube videos without a 1280x720 image
+    private lateinit var moveBanner: TextView
     private var rowWanted = false // Up/Down in the row: go on in the next app's row once it's there
     private val broadcasters: Set<String> by lazy { Channels.ALL.mapNotNull(Channels::appFor).toSet() }
 
@@ -390,7 +392,7 @@ class HomeActivity : Activity() {
             }
         }
         // Apps other than Plex: what they publish for the TV home screen (see TvArt).
-        val items = withContext(Dispatchers.IO) { tvArt.continueWatching(source) }
+        val items = withContext(Dispatchers.IO) { tvArt.continueWatching(source, prefs.smartTubeRow) }
         return when {
             items == null -> listOf(CwCard.Action(CwCard.Kind.GRANT, getString(R.string.grant_title, name), getString(R.string.grant_message)))
             items.isEmpty() -> nothing()
@@ -713,12 +715,16 @@ class HomeActivity : Activity() {
             if (made != null) bannerBackdrops[url] = made
             return made
         }
-        val request = ImageRequest.Builder(this)
-            .data(url)
-            .size(1600, 900)
-            .precision(Precision.INEXACT)
-            .build()
-        val result = imageLoader.execute(request)
+        // YouTube publishes 640x480 (4:3, with black bars); the same video has a 1280x720 image too.
+        sharperYouTube(url)?.takeIf { it !in noSharper }?.let { big ->
+            val image = fetchBackdrop(big)?.takeIf { it.intrinsicWidth >= SHARP_WIDTH }
+            if (image != null) {
+                Log.i(TAG, "backdrop ${image.intrinsicWidth}x${image.intrinsicHeight} from ${TvArt.hostOf(big)} (larger image)")
+                return image
+            }
+            noSharper += big
+        }
+        val result = fetchBackdropResult(url)
         val image = (result as? SuccessResult)?.drawable
         // Log only scheme and host: image URLs can carry account tokens.
         if (image == null) {
@@ -730,8 +736,45 @@ class HomeActivity : Activity() {
             Log.i(TAG, "backdrop from ${TvArt.hostOf(url)} is ${image.intrinsicWidth}x${image.intrinsicHeight}: not landscape")
             return null
         }
-        Log.i(TAG, "backdrop ${image.intrinsicWidth}x${image.intrinsicHeight} from ${TvArt.hostOf(url)}")
+        Log.i(TAG, "backdrop ${image.intrinsicWidth}x${image.intrinsicHeight} from ${shapeOf(url)}")
         return image
+    }
+
+    private suspend fun fetchBackdropResult(url: String) = imageLoader.execute(
+        ImageRequest.Builder(this)
+            .data(url)
+            .size(1920, 1080) // the TV's own resolution
+            .precision(Precision.INEXACT)
+            .build(),
+    )
+
+    private suspend fun fetchBackdrop(url: String): Drawable? = (fetchBackdropResult(url) as? SuccessResult)?.drawable
+
+    /** The 1280x720 image of a YouTube thumbnail URL (i.ytimg.com/vi/<id>/hqdefault.jpg…); null for other URLs. */
+    private fun sharperYouTube(url: String): String? {
+        val uri = Uri.parse(url)
+        if (uri.host?.endsWith("ytimg.com") != true) return null
+        val match = YOUTUBE_THUMB.matchEntire(uri.path.orEmpty()) ?: return null
+        if (match.groupValues[2] == "maxresdefault") return null
+        return "https://i.ytimg.com/vi/${match.groupValues[1]}/maxresdefault.jpg"
+    }
+
+    /**
+     * TEMPORARY (test build, not for the pull request): the shape of an image URL, to see where an
+     * app puts the image size. Long codes (ids, tokens) become *, as do query values other than
+     * short numbers and words.
+     */
+    private fun shapeOf(url: String): String {
+        val uri = Uri.parse(url)
+        val path = uri.pathSegments.joinToString("/") { segment ->
+            val code = segment.length >= 12 || (segment.length >= 8 && segment.any(Char::isDigit) && segment.any(Char::isLetter))
+            if (code) "*" else segment
+        }
+        val query = uri.queryParameterNames.joinToString("&") { key ->
+            val value = uri.getQueryParameter(key).orEmpty()
+            "$key=" + if (SHORT_VALUE.matches(value)) value else "*"
+        }
+        return "${uri.scheme}://${uri.host}/$path" + if (query.isNotEmpty()) "?$query" else ""
     }
 
     private fun revealBackdrop() {
@@ -1186,6 +1229,7 @@ class HomeActivity : Activity() {
             loop = true,
         )
         appBand = AppBand(bandGrid, bandAdapter, dp(BAND_TILE_HEIGHT), dp(BAND_GAP))
+        moveBanner = findViewById(R.id.moveBanner)
     }
 
     /** The TV guide as the band's first "app". */
@@ -1244,7 +1288,6 @@ class HomeActivity : Activity() {
         focusedApp = app
         val first = if (bandRowFor == app.packageName) (cwAdapter.cards.firstOrNull() as? CwCard.Item)?.item else null
         val meta = when (app.packageName) {
-            moving -> getString(R.string.move_hint)
             SETTINGS_ENTRY -> getString(R.string.band_menu)
             else -> first?.let { listOf(it.title, it.subtitle).filter { s -> s.isNotBlank() }.distinct().joinToString(" · ") }
         }
@@ -1301,7 +1344,7 @@ class HomeActivity : Activity() {
         } else {
             emptyList()
         }
-        val own = withContext(Dispatchers.IO) { tvArt.continueWatching(pkg) }.orEmpty().map { CwCard.Item(it) }
+        val own = withContext(Dispatchers.IO) { tvArt.continueWatching(pkg, prefs.smartTubeRow) }.orEmpty().map { CwCard.Item(it) }
         return following + own
     }
 
@@ -1320,6 +1363,10 @@ class HomeActivity : Activity() {
             pkg == SETTINGS_ENTRY -> {
                 cwLabel.setText(R.string.settings)
                 cwSourceLabel.text = ""
+            }
+            pkg in SmartTube.PACKAGES -> {
+                cwLabel.text = smartTubeRowLabel(prefs.smartTubeRow)
+                cwSourceLabel.text = getString(R.string.from_app, app.label)
             }
             pkg == GUIDE_ENTRY -> {
                 cwLabel.setText(R.string.new_episodes)
@@ -1369,8 +1416,20 @@ class HomeActivity : Activity() {
         }
     }
 
+    /** OK in the band: the TV guide, or the app; on Settings, into its row (Inputs, All apps…). */
     private fun openBandApp(app: AppEntry) {
-        if (app.packageName == GUIDE_ENTRY) openGuide() else apps.launch(this, app)
+        when (app.packageName) {
+            GUIDE_ENTRY -> openGuide()
+            SETTINGS_ENTRY -> {
+                bandRowJob?.cancel()
+                bandCards[SETTINGS_ENTRY] = settingsCards()
+                bandRowFor = SETTINGS_ENTRY
+                labelBandRow(app)
+                showBandCards(settingsCards(), first = true)
+                cwRow.requestFocus()
+            }
+            else -> apps.launch(this, app)
+        }
     }
 
     /**
@@ -1388,11 +1447,38 @@ class HomeActivity : Activity() {
                 apps.remove(pkg)
                 loadApps()
             },
-        ) + buttonChoices(pkg, app.label)
+        ) + smartTubeChoices(app) + buttonChoices(pkg, app.label)
         AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
             .setTitle(app.label)
             .setItems(choices.map { it.first }.toTypedArray()) { _, which -> choices[which].second() }
             .show()
+    }
+
+    private fun smartTubeRowLabel(row: String) = getString(
+        when (row) {
+            TvArt.ROW_SUBSCRIPTIONS -> R.string.row_subscriptions
+            TvArt.ROW_HISTORY -> R.string.row_history
+            else -> R.string.row_recommended
+        },
+    )
+
+    /** For SmartTube: which of its home-screen rows the band shows (Recommended, Subscriptions, History). */
+    private fun smartTubeChoices(app: AppEntry): List<Pair<String, () -> Unit>> {
+        if (app.packageName !in SmartTube.PACKAGES) return emptyList()
+        return listOf(getString(R.string.smarttube_row, smartTubeRowLabel(prefs.smartTubeRow)) to {
+            val rows = listOf(TvArt.ROW_RECOMMENDED, TvArt.ROW_SUBSCRIPTIONS, TvArt.ROW_HISTORY)
+            AlertDialog.Builder(this, R.style.Theme_Cinema_Dialog)
+                .setTitle(R.string.smarttube_row_title)
+                .setSingleChoiceItems(rows.map(::smartTubeRowLabel).toTypedArray(), rows.indexOf(prefs.smartTubeRow)) { dialog, which ->
+                    prefs.smartTubeRow = rows[which]
+                    dialog.dismiss()
+                    bandCards.remove(app.packageName)
+                    labelBandRow(app)
+                    showBandRow(app, reload = true)
+                }
+                .show()
+            Unit
+        })
     }
 
     /** The home row as saved: the band without the TV guide and Settings. */
@@ -1415,6 +1501,8 @@ class HomeActivity : Activity() {
         okPressed = false
         orderBeforeMove = bandApps
         bandAdapter.lifted = app.packageName
+        moveBanner.text = getString(R.string.move_banner, app.label)
+        moveBanner.visibility = View.VISIBLE
         if (!bandGrid.hasFocus()) bandGrid.requestFocus()
         showBandApp(app)
     }
@@ -1445,6 +1533,7 @@ class HomeActivity : Activity() {
         val pkg = moving ?: return
         moving = null
         bandAdapter.lifted = null
+        moveBanner.visibility = View.GONE
         if (keep) {
             apps.setRow(bandRow())
         } else {
@@ -1566,5 +1655,8 @@ class HomeActivity : Activity() {
         private const val BAND_TILE_HEIGHT = 71
         private const val BAND_GAP = 9
         private const val BAND_ROW_DELAY_MS = 250L // the band rests on an app this long before its row loads
+        private const val SHARP_WIDTH = 1000 // px: YouTube's stand-in for a missing large image is 120x90
+        private val YOUTUBE_THUMB = Regex("/(?:vi|vi_webp)/([^/]+)/(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\\.(?:jpg|webp)")
+        private val SHORT_VALUE = Regex("\\d{1,4}|[A-Za-z]{1,8}") // a size or format in an image URL, kept in the log
     }
 }
